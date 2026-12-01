@@ -2,7 +2,7 @@ from sitecheck import html_pages, page_text, soup
 
 EXPECTED = [
     "setup/index", "setup/java", "setup/bot-token", "setup/user-id", "setup/invite", "setup/first-run",
-    "setup/docker", "setup/service", "setup/hosting", "features/slash-commands", "features/now-playing",
+    "setup/docker", "setup/unraid", "setup/service", "setup/hosting", "features/slash-commands", "features/now-playing",
     "features/queue-history-playlists", "features/ytdlp-library", "features/dj-role", "features/sources",
     "features/gui", "reference/commands", "reference/config", "reference/proxy",
     "reference/performance", "migrating", "help/troubleshooting", "help/faq",

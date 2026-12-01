@@ -16,8 +16,17 @@ echo "[INFO] Working directory: $(pwd)"
 if [ -f "config.txt" ]; then
   echo "[INFO] config.txt: Found (existing)"
 else
-  echo "[INFO] config.txt: Not found (will be generated on first run)"
+  echo "[INFO] config.txt: Not found (a starter one will be created)"
 fi
+# Report whether the env settings are present, never their values
+for var in DISCORD_TOKEN DISCORD_OWNER; do
+  eval "val=\${$var:-}"
+  if [ -n "$(printf '%s' "$val" | tr -d '[:space:]')" ]; then
+    echo "[INFO] $var: set"
+  else
+    echo "[INFO] $var: not set"
+  fi
+done
 echo "[INFO] ========================================"
 
 # Default JVM options for optimal audio performance (ZGC with sub-ms pauses)

@@ -92,7 +92,7 @@ public class ConfigLoader {
         Config migratedUserConfig = migrateIfNeeded(rawUserConfig, defaults, true);
         
         // Merge with defaults (migrated user config takes precedence)
-        return migratedUserConfig.withFallback(defaults).resolve();
+        return mergeWithDefaults(migratedUserConfig, defaults);
     }
     
     /**
@@ -153,7 +153,8 @@ public class ConfigLoader {
     }
     
     /**
-     * Merges a migrated user config with already-parsed defaults.
+     * Merges a migrated user config with already-parsed defaults, with environment variable overrides
+     * ({@link EnvironmentOverrides}) on top.
      * This is the most efficient method when both configs are already available.
      * 
      * @param migratedUserConfig the already-migrated user config
@@ -161,6 +162,20 @@ public class ConfigLoader {
      * @return the merged config
      */
     public static Config mergeWithDefaults(Config migratedUserConfig, Config defaults) {
-        return migratedUserConfig.withFallback(defaults).resolve();
+        return mergeWithDefaults(migratedUserConfig, defaults, EnvironmentOverrides.fromEnvironment());
+    }
+    
+    /**
+     * Merges a migrated user config with defaults, with the given overrides on top.
+     * The overrides only reach the merged result, never the user config, so they are never written
+     * back to config.txt.
+     * 
+     * @param migratedUserConfig the already-migrated user config
+     * @param defaults the already-parsed defaults
+     * @param overrides values that win over both (see {@link EnvironmentOverrides})
+     * @return the merged config
+     */
+    public static Config mergeWithDefaults(Config migratedUserConfig, Config defaults, Config overrides) {
+        return overrides.withFallback(migratedUserConfig).withFallback(defaults).resolve();
     }
 }
