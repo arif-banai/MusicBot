@@ -34,9 +34,28 @@ sudo chown 10001:10001 ~/jmusicbot
 Or run the container as yourself by adding `--user "$(id -u):$(id -g)"` to `docker run` (or a `user:` line in
 Compose).
 
-## First start: answer the questions
+## First start
 
-The first time, there's no `config.txt`, so the bot asks for the token and your user ID, just like the
+The bot needs your token and user ID. Pass them as environment variables, or answer its questions once.
+
+### With environment variables
+
+```bash
+docker run -d \
+  --name jmusicbot \
+  -e DISCORD_TOKEN=your-bot-token \
+  -e DISCORD_OWNER=your-user-id \
+  -v ~/jmusicbot:/musicbot \
+  ghcr.io/arif-banai/musicbot:latest
+```
+
+The bot starts in the background and, the first time, writes `~/jmusicbot/config.txt` with the default settings.
+The token and ID stay out of that file. This needs a version newer than 0.9.0; see
+[Environment variables](../reference/config.md#environment-variables), which can also set any other setting.
+
+### By answering the questions
+
+Without the environment variables, the bot asks for the token and your user ID, just like the
 [first run](first-run.md) without Docker. That needs an interactive terminal, so start it once with `-it`:
 
 ```bash
@@ -50,9 +69,10 @@ Paste the token and your ID when asked. The bot writes `~/jmusicbot/config.txt` 
 it once you've seen it start.
 
 !!! note "Started it in the background first?"
-    Without `-it`, the bot can't ask its questions. It stops with `No token provided! Exiting.` and doesn't create
-    `config.txt`. Either run the command above once, or create `config.txt` in the folder yourself with your token
-    and owner ID (see [config.txt](../reference/config.md)).
+    Without `-it` or the environment variables, the bot can't ask its questions. It stops with
+    `No token provided! Exiting.` and creates a starter `config.txt` in the folder (0.9.0 and older don't). Put your
+    token and owner ID in it (see [config.txt](../reference/config.md)), or set the environment variables, then
+    start it again.
 
 ## Keep it running with Compose
 
@@ -67,6 +87,9 @@ services:
       - ~/jmusicbot:/musicbot
     restart: unless-stopped
     # environment:
+    #   # Token and owner, if they aren't in config.txt (newer than 0.9.0)
+    #   - DISCORD_TOKEN=your-bot-token
+    #   - DISCORD_OWNER=your-user-id
     #   - JAVA_OPTS=-Xms256m -Xmx512m -XX:+UseZGC -XX:+AlwaysPreTouch
 ```
 

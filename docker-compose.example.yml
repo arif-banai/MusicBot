@@ -9,6 +9,10 @@ services:
     # or uncomment the user line below to run as your host user.
     # user: "${UID:-10001}:${GID:-10001}"
     environment:
+      # Bot token and your Discord user ID, if they aren't in config.txt (needs a version newer than 0.9.0).
+      # Any other setting: CONFIG_FORCE_<setting> with _ for each dot, e.g. CONFIG_FORCE_commands_prefix=!!
+      # - DISCORD_TOKEN=your-bot-token
+      # - DISCORD_OWNER=your-user-id
       # JVM options. Image defaults to ZGC + AlwaysPreTouch; set JAVA_OPTS for heap or other flags:
       # - JAVA_OPTS=-Xms256m -Xmx512m -XX:+UseZGC -XX:+AlwaysPreTouch
       {}

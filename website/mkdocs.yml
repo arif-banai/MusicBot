@@ -74,6 +74,7 @@ nav:
       - First run: setup/first-run.md
       - Invite the bot: setup/invite.md
       - Run with Docker: setup/docker.md
+      - Run on Unraid: setup/unraid.md
       - Run as a service: setup/service.md
       - Hosting: setup/hosting.md
   - Features:
