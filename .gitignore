@@ -31,7 +31,6 @@ Thumbs.db
 
 # Docs website
 !website/requirements.txt
-!website/docs/llms.txt
 /website/site/
 /website/.cache/
 /website/.venv/
