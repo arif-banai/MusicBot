@@ -181,3 +181,28 @@ These settings only matter if you use the [yt-dlp library](../features/ytdlp-lib
 | `ytdlp.matching.durationToleranceSeconds` | `10` | How far apart two songs' lengths can be and still match, from 0 to 60. Widens to 10% for long songs. |
 | `ytdlp.matching.minScore` | `0.85` | How alike titles and artists must be to match, from 0.0 to 1.0. Higher is stricter. |
 | `ytdlp.matching.alignSwitch` | `true` | When you switch to the library copy, picks up at the same point in the song instead of the start. |
+
+## Environment variables
+
+You can set the token, the owner and any other setting with environment variables instead of editing
+`config.txt`. This is meant for [Docker](../setup/docker.md) and [Unraid](../setup/unraid.md), but the jar reads
+them too, so a `DISCORD_TOKEN` left set in your shell for another project is used by the bot. They need version
+0.10.0 or newer.
+
+| Variable | Sets |
+|---|---|
+| `DISCORD_TOKEN` | `discord.token` |
+| `DISCORD_OWNER` | `discord.owner` |
+| `CONFIG_FORCE_<setting>` | Any setting. Write the setting's name with `_` in place of each `.`, keeping its capital letters: `CONFIG_FORCE_playback_maxTrackSeconds=600` sets `playback.maxTrackSeconds`. |
+
+- A value from an environment variable wins over `config.txt`. `CONFIG_FORCE_discord_token` wins over
+  `DISCORD_TOKEN`.
+- An empty value is ignored, so an empty field in a container template doesn't clear a setting from `config.txt`.
+- The bot never writes these values to `config.txt`. When there's no `config.txt`, it creates one with the default
+  settings and leaves the token and owner as placeholders.
+- This works for settings that take a single value: text, numbers, and `true` or `false`. Lists (such as
+  `ytdlp.extraArgs`) and blocks (such as `commands.aliases`) still go in `config.txt`.
+- In a setting's name, `__` (two underscores) stands for `-` and `___` (three) for `_`. No current setting needs
+  them.
+
+The log lists which settings came from environment variables, without their values.

@@ -125,7 +125,7 @@ def recommended_permissions() -> list[str]:
 
 
 SETUP = ["setup/index", "setup/java", "setup/user-id", "setup/invite", "setup/first-run",
-         "setup/docker", "setup/service", "setup/hosting"]
+         "setup/docker", "setup/unraid", "setup/service", "setup/hosting"]
 
 
 @pytest.mark.parametrize("slug", SETUP)

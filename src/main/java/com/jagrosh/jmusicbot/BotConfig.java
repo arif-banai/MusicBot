@@ -20,13 +20,16 @@ import static com.jagrosh.jmusicbot.config.model.ConfigOption.GUI_ENABLED;
 import static com.jagrosh.jmusicbot.config.model.ConfigOption.GUI_THEME;
 import static com.jagrosh.jmusicbot.config.model.ConfigOption.GUI_FONT_SIZE;
 
+import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
 
 import com.sedmelluq.discord.lavaplayer.track.AudioTrack;
 import com.typesafe.config.Config;
 import com.typesafe.config.ConfigException;
+import com.typesafe.config.ConfigFactory;
 import net.dv8tion.jda.api.OnlineStatus;
 import net.dv8tion.jda.api.entities.Activity;
 
@@ -34,6 +37,7 @@ import com.jagrosh.jmusicbot.audio.AudioSource;
 import com.jagrosh.jmusicbot.config.diagnostics.ConfigDiagnostics;
 import com.jagrosh.jmusicbot.config.io.ConfigIO;
 import com.jagrosh.jmusicbot.config.loader.ConfigLoader;
+import com.jagrosh.jmusicbot.config.loader.EnvironmentOverrides;
 import com.jagrosh.jmusicbot.config.update.ConfigUpdater;
 import com.jagrosh.jmusicbot.config.validation.ConfigValidator;
 import com.jagrosh.jmusicbot.config.validation.ConfigValidator.ValidationResult;
@@ -57,6 +61,7 @@ public class BotConfig {
     private final static Logger LOGGER = LoggerFactory.getLogger(BotConfig.class);
 
     private final UserInteraction userInteraction;
+    private final Map<String, String> environment;
 
     private Path path = null;
     private String token, prefix, altprefix, helpWord, playlistsFolder, logLevel,
@@ -76,9 +81,20 @@ public class BotConfig {
     private YtDlpSettings ytDlpSettings;
 
     private boolean valid = false;
+    /** Settings from environment variables; applied on top of config.txt and never written to it. */
+    private Config envOverrides = ConfigFactory.empty();
 
     public BotConfig(UserInteraction userInteraction) {
+        this(userInteraction, System.getenv());
+    }
+
+    /**
+     * @param environment the environment variables to read overrides from (see {@link EnvironmentOverrides});
+     *                    tests pass their own map
+     */
+    public BotConfig(UserInteraction userInteraction, Map<String, String> environment) {
         this.userInteraction = userInteraction;
+        this.environment = environment;
     }
 
     public void load() {
@@ -120,6 +136,11 @@ public class BotConfig {
         // Parse each resource exactly once
         Config rawUserConfig = ConfigLoader.loadRawUserConfig(path);
         Config defaults = ConfigIO.loadDefaults();
+        envOverrides = EnvironmentOverrides.from(environment);
+        if (!envOverrides.isEmpty()) {
+            LOGGER.info("Using settings from environment variables for: {}",
+                    String.join(", ", EnvironmentOverrides.keys(envOverrides)));
+        }
         
         // Detect versions for migration check
         int userVersion = ConfigMigration.detectVersion(rawUserConfig);
@@ -127,7 +148,7 @@ public class BotConfig {
 
         // Use overloads that accept already-parsed configs to avoid re-parsing
         Config migratedUserConfig = ConfigLoader.loadMigratedUserConfig(rawUserConfig, defaults);
-        Config mergedConfig = ConfigLoader.mergeWithDefaults(migratedUserConfig, defaults);
+        Config mergedConfig = ConfigLoader.mergeWithDefaults(migratedUserConfig, defaults, envOverrides);
 
         return new ConfigLoadResult(migratedUserConfig, mergedConfig, defaults, userVersion, latestVersion);
     }
@@ -162,7 +183,7 @@ public class BotConfig {
                 // Reload configs from the updated file - reuse defaults since they haven't changed
                 Config rawUserConfig = ConfigLoader.loadRawUserConfig(path);
                 Config migratedUserConfig = ConfigLoader.loadMigratedUserConfig(rawUserConfig, loadResult.defaults);
-                Config mergedConfig = ConfigLoader.mergeWithDefaults(migratedUserConfig, loadResult.defaults);
+                Config mergedConfig = ConfigLoader.mergeWithDefaults(migratedUserConfig, loadResult.defaults, envOverrides);
                 return new ConfigLoadResult(migratedUserConfig, mergedConfig, 
                         loadResult.defaults, loadResult.originalVersion, loadResult.latestVersion);
             }
@@ -195,6 +216,14 @@ public class BotConfig {
      * Validates token and owner, prompting user if needed. Returns false if validation fails.
      */
     private boolean validateRequiredFields() {
+        boolean ok = checkRequiredFields();
+        // No config.txt yet (e.g. a container started without a console, or with the token and owner in
+        // environment variables): leave a starter file to edit instead of an empty folder.
+        writeStarterConfigIfMissing(ok);
+        return ok;
+    }
+    
+    private boolean checkRequiredFields() {
         ValidationResult tokenResult = ConfigValidator.validateToken(token, userInteraction, path);
         if (!tokenResult.isValid()) {
             return false;
@@ -213,6 +242,32 @@ public class BotConfig {
             writeToFile();
         }
         return true;
+    }
+    
+    /**
+     * Writes the default config.txt (with placeholder token and owner) if there is no config file.
+     * Never overwrites an existing file.
+     */
+    private void writeStarterConfigIfMissing(boolean configured) {
+        if (Files.exists(path)) {
+            return;
+        }
+        try {
+            ConfigIO.writeConfigFile(path, ConfigIO.loadDefaultConfig());
+        } catch (Exception ex) {
+            LOGGER.warn("Couldn't create a starter config.txt at {}: {}", path.toAbsolutePath(), ex.toString());
+            return;
+        }
+        if (configured) {
+            LOGGER.info("Created config.txt with the default settings at {}. The token and owner ID come from "
+                    + "environment variables and aren't saved in it.", path.toAbsolutePath());
+        } else {
+            userInteraction.alert(Level.INFO, "Config", "Created a starter config.txt at "
+                    + path.toAbsolutePath() + ".\n"
+                    + "Put your bot token and owner ID in it, or set the "
+                    + EnvironmentOverrides.TOKEN_VARIABLE + " and " + EnvironmentOverrides.OWNER_VARIABLE
+                    + " environment variables, then start the bot again.");
+        }
     }
     
     /**
@@ -358,10 +413,15 @@ public class BotConfig {
 
     private void writeToFile() {
         try {
-            String content = ConfigIO.loadDefaultConfig()
-                    .replace("BOT_TOKEN_HERE", token)
-                    .replace("0 # OWNER ID", Long.toString(owner))
-                    .trim();
+            // A token or owner from an environment variable stays out of the file.
+            String content = ConfigIO.loadDefaultConfig();
+            if (!envOverrides.hasPath(TOKEN.getKey())) {
+                content = content.replace("BOT_TOKEN_HERE", token);
+            }
+            if (!envOverrides.hasPath(OWNER.getKey())) {
+                content = content.replace("0 # OWNER ID", Long.toString(owner));
+            }
+            content = content.trim();
             ConfigIO.writeConfigFile(path, content);
         } catch (Exception ex) {
             userInteraction.alert(Level.WARNING, "Config", "Failed to write new config options to config.txt: " + ex

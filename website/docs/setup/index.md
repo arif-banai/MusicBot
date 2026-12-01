@@ -31,6 +31,8 @@ Once it works, you can keep it running in the background with [Run as a service]
 If you already use Docker, skip installing Java: the image has everything the bot needs, on both x86 and ARM64
 machines. Do steps 2 and 3 above, then follow [Run with Docker](docker.md), then step 5.
 
+On Unraid, install it from Community Applications instead: see [Run on Unraid](unraid.md).
+
 ## Coming from the original JMusicBot?
 
 Your playlists carry over, and your `config.txt` is updated automatically, but you need a newer Java and one new
