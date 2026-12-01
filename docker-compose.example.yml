@@ -2,14 +2,14 @@ version: '3.8'
 
 services:
   jmusicbot:
-    image: ghcr.io/arif-banai/musicbot:latest # the newest release, or ghcr.io/arif-banai/musicbot:0.9.0 for a specific version
+    image: ghcr.io/arif-banai/musicbot:latest # the newest release, or ghcr.io/arif-banai/musicbot:0.10.0 for a specific version
     container_name: jmusicbot
     # The container runs as non-root user 'jmusicbot' (UID 10001) for security.
     # Ensure the mounted volume directory is readable/writable by UID 10001,
     # or uncomment the user line below to run as your host user.
     # user: "${UID:-10001}:${GID:-10001}"
     environment:
-      # Bot token and your Discord user ID, if they aren't in config.txt (needs a version newer than 0.9.0).
+      # Bot token and your Discord user ID, if they aren't in config.txt (needs 0.10.0 or newer).
       # Any other setting: CONFIG_FORCE_<setting> with _ for each dot, e.g. CONFIG_FORCE_commands_prefix=!!
       # - DISCORD_TOKEN=your-bot-token
       # - DISCORD_OWNER=your-user-id

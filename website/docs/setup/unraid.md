@@ -10,8 +10,8 @@ config file to start.
 
 You need a [bot token](bot-token.md) and [your user ID](user-id.md) first.
 
-!!! note "Needs a version newer than 0.9.0"
-    Setting the token and owner on the template page needs a version of the image newer than 0.9.0. The template
+!!! note "Needs version 0.10.0 or newer"
+    Setting the token and owner on the template page needs version 0.10.0 or newer of the image. The template
     uses the `latest` tag, which is always the newest release.
 
 ## Install

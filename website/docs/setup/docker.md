@@ -10,7 +10,7 @@ It runs on x86 (amd64) and ARM64 machines, including a Raspberry Pi 4 or 5 with 
 The image is `ghcr.io/arif-banai/musicbot`. Tags:
 
 - `latest`: the newest release.
-- A version, such as `0.9.0`: that release only. Pin a version for anything you rely on, and update on purpose.
+- A version, such as `0.10.0`: that release only. Pin a version for anything you rely on, and update on purpose.
 - `master`: the newest build of the `master` branch, which can be ahead of the last release. Use it to try a fix
   before it's released.
 
@@ -50,7 +50,7 @@ docker run -d \
 ```
 
 The bot starts in the background and, the first time, writes `~/jmusicbot/config.txt` with the default settings.
-The token and ID stay out of that file. This needs a version newer than 0.9.0; see
+The token and ID stay out of that file. This needs version 0.10.0 or newer; see
 [Environment variables](../reference/config.md#environment-variables), which can also set any other setting.
 
 ### By answering the questions
@@ -81,13 +81,13 @@ Save this as `docker-compose.yml`, changing the folder path:
 ```yaml
 services:
   jmusicbot:
-    image: ghcr.io/arif-banai/musicbot:0.9.0
+    image: ghcr.io/arif-banai/musicbot:0.10.0
     container_name: jmusicbot
     volumes:
       - ~/jmusicbot:/musicbot
     restart: unless-stopped
     # environment:
-    #   # Token and owner, if they aren't in config.txt (newer than 0.9.0)
+    #   # Token and owner, if they aren't in config.txt (0.10.0 or newer)
     #   - DISCORD_TOKEN=your-bot-token
     #   - DISCORD_OWNER=your-user-id
     #   - JAVA_OPTS=-Xms256m -Xmx512m -XX:+UseZGC -XX:+AlwaysPreTouch
