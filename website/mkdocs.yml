@@ -43,6 +43,9 @@ extra_javascript:
   - javascripts/now-playing.js
 
 extra:
+  # Site ownership tags for Google Search Console and Bing Webmaster Tools. Keep them after verifying.
+  google_site_verification: DqzjdA6OzegNShqeVxVCDJsBnPpeELPXO-u5Mp78sKo
+  bing_site_verification: ""
   social:
     - icon: fontawesome/brands/github
       link: https://github.com/arif-banai/MusicBot

@@ -1,4 +1,5 @@
 ---
+seo_title: "JMusicBot FAQ"
 description: Short answers to common questions about JMusicBot.
 ---
 
@@ -12,6 +13,19 @@ It's a fork of [jagrosh's JMusicBot](https://github.com/jagrosh/MusicBot), start
 being updated and stopped working. It keeps the same idea and most commands, and adds slash commands, a
 now-playing panel with buttons, history, Docker images and more. See
 [Coming from JMusicBot](../migrating.md).
+
+## Is JMusicBot still maintained?
+
+This version is. The original JMusicBot by jagrosh hasn't had a release since 0.4.3 in August 2024, and it no longer
+works with Discord's current voice connections. This fork picks up from there: new versions come out on the
+[releases page](https://github.com/arif-banai/MusicBot/releases), with a matching Docker image on
+`ghcr.io/arif-banai/musicbot`.
+
+## Where do I download JMusicBot?
+
+Get the `.jar` from the [latest release](https://github.com/arif-banai/MusicBot/releases/latest), or use the
+[Docker image](../setup/docker.md). On Arch Linux, the AUR package is `jmusicbot-arif`. Then follow the
+[setup guide](../setup/index.md).
 
 ## Does it cost anything?
 

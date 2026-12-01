@@ -1,4 +1,5 @@
 ---
+seo_title: "JMusicBot config.txt: every setting explained"
 description: Every setting in config.txt, its default and what it does.
 ---
 

@@ -1,4 +1,5 @@
 ---
+seo_title: "How to set up JMusicBot, the self-hosted Discord music bot"
 description: Everything you need to run your own JMusicBot, in five steps.
 ---
 

@@ -1,5 +1,36 @@
 {% extends "main.html" %}
 
+{# Tells search engines and AI crawlers what JMusicBot is. Home page only. #}
+{% block extrahead %}
+  {{ super() }}
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "SoftwareApplication",
+    "name": "JMusicBot",
+    "alternateName": ["JMusicBot (maintained fork)", "MusicBot"],
+    "description": {{ config.site_description | tojson }},
+    "url": "{{ config.site_url }}",
+    "image": "{{ config.site_url }}assets/images/og-card.png",
+    "applicationCategory": "MultimediaApplication",
+    "applicationSubCategory": "Discord music bot",
+    "operatingSystem": "Windows, macOS, Linux, Docker",
+    "softwareRequirements": "Java 25 or Docker",
+    "downloadUrl": "https://github.com/arif-banai/MusicBot/releases/latest",
+    "license": "https://www.apache.org/licenses/LICENSE-2.0",
+    "isAccessibleForFree": true,
+    "offers": {"@type": "Offer", "price": "0", "priceCurrency": "USD"},
+    "isBasedOn": "https://github.com/jagrosh/MusicBot",
+    "author": {"@type": "Person", "name": "arif-banai", "url": "https://github.com/arif-banai"},
+    "sameAs": [
+      "https://github.com/arif-banai/MusicBot",
+      "https://github.com/arif-banai/MusicBot/pkgs/container/musicbot",
+      "https://aur.archlinux.org/packages/jmusicbot-arif"
+    ]
+  }
+  </script>
+{% endblock %}
+
 {% block hero %}
 <section class="oa-hero">
   <div class="oa-hero__inner md-grid">

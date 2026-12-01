@@ -1,4 +1,5 @@
 ---
+seo_title: "JMusicBot troubleshooting: fixes for common errors"
 description: Fixes for the most common problems, by what you see.
 ---
 
@@ -95,6 +96,12 @@ Try these in order:
    download them and play them from disk.
 4. **If only one site fails**, such as SoundCloud, check the
    [issues](https://github.com/arif-banai/MusicBot/issues) for a known problem with that source.
+
+### "None of the provided encryption modes are supported", or the bot keeps leaving and rejoining
+
+You'll see these on the original JMusicBot (0.4.3 and earlier). It can't use the voice encryption Discord now
+requires, so it can't stay connected to a voice channel. This version supports it; follow
+[Coming from JMusicBot](../migrating.md) to switch, and keep your playlists and `config.txt`.
 
 ### The bot joins, then leaves right away
 
