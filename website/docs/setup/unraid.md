@@ -1,4 +1,5 @@
 ---
+seo_title: "Run JMusicBot on Unraid"
 description: Install JMusicBot on Unraid from Community Applications and set it up from the template, without a terminal.
 ---
 

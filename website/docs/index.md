@@ -1,4 +1,5 @@
 ---
+seo_title: "JMusicBot: self-hosted Discord music bot, maintained"
 template: home.html
 title: Home
 hide:

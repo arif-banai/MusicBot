@@ -1,4 +1,5 @@
 ---
+seo_title: "JMusicBot commands: every slash and prefix command"
 description: Every JMusicBot command, prefix and slash, grouped by who can use it.
 ---
 

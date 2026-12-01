@@ -1,10 +1,29 @@
 {% extends "base.html" %}
 
+{# Search title: a page's `seo_title` front matter wins, otherwise "<page> - JMusicBot". #}
+{% block htmltitle %}
+  {% if page and page.meta and page.meta.seo_title %}
+    <title>{{ page.meta.seo_title | striptags }}</title>
+  {% elif page and page.title and not page.is_homepage %}
+    <title>{{ page.title | striptags }} - {{ config.site_name }}</title>
+  {% else %}
+    <title>{{ config.site_name }}</title>
+  {% endif %}
+{% endblock %}
+
 {% block extrahead %}
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Unbounded:wght@500;700&family=Onest:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap">
-  {% set og_title = config.site_name if (not page or page.is_homepage) else page.title ~ " - " ~ config.site_name %}
+  {% if config.extra.google_site_verification %}<meta name="google-site-verification" content="{{ config.extra.google_site_verification }}">{% endif %}
+  {% if config.extra.bing_site_verification %}<meta name="msvalidate.01" content="{{ config.extra.bing_site_verification }}">{% endif %}
+  {% if page and page.meta and page.meta.seo_title %}
+    {% set og_title = page.meta.seo_title %}
+  {% elif not page or page.is_homepage %}
+    {% set og_title = config.site_name %}
+  {% else %}
+    {% set og_title = page.title ~ " - " ~ config.site_name %}
+  {% endif %}
   <meta property="og:type" content="website">
   <meta property="og:title" content="{{ og_title | striptags }}">
   <meta property="og:description" content="{{ (page.meta.description if page and page.meta and page.meta.description else config.site_description) | e }}">

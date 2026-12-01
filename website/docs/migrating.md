@@ -1,4 +1,5 @@
 ---
+seo_title: "Upgrade from the original JMusicBot"
 description: Move from the original JMusicBot to this version, and what's new.
 ---
 

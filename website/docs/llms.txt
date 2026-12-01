@@ -1,0 +1,32 @@
+# JMusicBot
+
+> JMusicBot is a free, open-source Discord music bot that you host yourself. It plays YouTube, SoundCloud, Bilibili, internet radio and your own audio files, with slash commands, a now-playing panel with buttons, queue, history and saved playlists. This is the maintained version of jagrosh's original JMusicBot, whose last release was 0.4.3 in August 2024. It runs on Java 25 or from the Docker image ghcr.io/arif-banai/musicbot (amd64 and ARM64). License: Apache 2.0.
+
+- Source code and issues: https://github.com/arif-banai/MusicBot
+- Latest release (.jar): https://github.com/arif-banai/MusicBot/releases/latest
+- Docker image: ghcr.io/arif-banai/musicbot
+- Arch Linux (AUR): jmusicbot-arif
+- Support: https://discord.gg/cyyUxNmmx6
+
+## Setup
+
+- [Setup overview](https://arif-banai.github.io/MusicBot/setup/): everything needed to run your own bot, in five steps
+- [Install Java 25](https://arif-banai.github.io/MusicBot/setup/java/)
+- [Get a bot token](https://arif-banai.github.io/MusicBot/setup/bot-token/)
+- [First run](https://arif-banai.github.io/MusicBot/setup/first-run/)
+- [Run with Docker](https://arif-banai.github.io/MusicBot/setup/docker/)
+- [Run on Unraid](https://arif-banai.github.io/MusicBot/setup/unraid/)
+- [Run as a service](https://arif-banai.github.io/MusicBot/setup/service/)
+- [Hosting](https://arif-banai.github.io/MusicBot/setup/hosting/): where to run it so it's always available
+
+## Reference
+
+- [Commands](https://arif-banai.github.io/MusicBot/reference/commands/): every slash and prefix command
+- [config.txt](https://arif-banai.github.io/MusicBot/reference/config/): every setting and its default
+- [Audio sources](https://arif-banai.github.io/MusicBot/features/sources/)
+- [Coming from the original JMusicBot](https://arif-banai.github.io/MusicBot/migrating/)
+
+## Help
+
+- [Troubleshooting](https://arif-banai.github.io/MusicBot/help/troubleshooting/): fixes by the error you see
+- [FAQ](https://arif-banai.github.io/MusicBot/help/faq/)

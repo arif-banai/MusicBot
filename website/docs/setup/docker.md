@@ -1,4 +1,5 @@
 ---
+seo_title: "Run JMusicBot with Docker (amd64 and ARM64)"
 description: Run JMusicBot from the Docker image, with docker run or Docker Compose.
 ---
 
