@@ -4,8 +4,9 @@ description: Install JMusicBot on Unraid from Community Applications and set it 
 
 # Run on Unraid
 
-JMusicBot has an Unraid template in Community Applications. It runs the [Docker image](docker.md), and you fill in
-the bot token and your user ID on the template page. You don't need a terminal or a config file to start.
+JMusicBot has an Unraid template, for Community Applications or to add by hand. It runs the
+[Docker image](docker.md), and you fill in the bot token and your user ID on the template page. You don't need a
+config file to start.
 
 You need a [bot token](bot-token.md) and [your user ID](user-id.md) first.
 
@@ -27,7 +28,9 @@ You need a [bot token](bot-token.md) and [your user ID](user-id.md) first.
 
 3. Click **Apply**. Unraid downloads the image and starts the bot.
 4. On the **Docker** tab, click the JMusicBot icon and choose **Logs**. Check the log for errors, then
-   [invite the bot](invite.md) to your server.
+   [invite the bot](invite.md) to your server. If the container stops soon after `SearchService initialized`
+   without an error, the token is wrong: copy it again, or reset it in the Developer Portal. See
+   [Troubleshooting](../help/troubleshooting.md).
 
 On its first start the bot writes `config.txt` with the default settings to the appdata folder. Your token and
 owner ID aren't written to it: they stay in the template.

@@ -65,7 +65,8 @@ connects to Discord.
 
 If you leave an answer empty or paste something that isn't valid, the bot stops, for example with
 `Invalid User ID! Exiting.` Start it again; it asks for whatever is still missing. If the bot was started without
-a terminal to ask in (for example in the background), it stops with `No token provided! Exiting.`
+a terminal to ask in (for example in the background), it stops with `No token provided! Exiting.` and leaves a
+starter `config.txt` for you to fill in.
 
 ## What you'll see
 

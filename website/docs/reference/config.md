@@ -184,8 +184,10 @@ These settings only matter if you use the [yt-dlp library](../features/ytdlp-lib
 
 ## Environment variables
 
-For Docker and [Unraid](../setup/unraid.md), you can set the token, the owner and any other setting with
-environment variables instead of editing `config.txt`. They need a version newer than 0.9.0.
+You can set the token, the owner and any other setting with environment variables instead of editing
+`config.txt`. This is meant for [Docker](../setup/docker.md) and [Unraid](../setup/unraid.md), but the jar reads
+them too, so a `DISCORD_TOKEN` left set in your shell for another project is used by the bot. They need a version
+newer than 0.9.0.
 
 | Variable | Sets |
 |---|---|
