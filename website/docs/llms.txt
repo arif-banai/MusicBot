@@ -15,6 +15,7 @@
 - [Get a bot token](https://arif-banai.github.io/MusicBot/setup/bot-token/)
 - [First run](https://arif-banai.github.io/MusicBot/setup/first-run/)
 - [Run with Docker](https://arif-banai.github.io/MusicBot/setup/docker/)
+- [Run on Unraid](https://arif-banai.github.io/MusicBot/setup/unraid/)
 - [Run as a service](https://arif-banai.github.io/MusicBot/setup/service/)
 - [Hosting](https://arif-banai.github.io/MusicBot/setup/hosting/): where to run it so it's always available
 
