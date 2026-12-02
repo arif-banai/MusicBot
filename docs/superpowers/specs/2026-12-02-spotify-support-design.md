@@ -58,8 +58,10 @@ Checked 2026-12-01/02:
   Premium developer app plus a separate token service. Rejected.
 - **Spotify's public web pages work without login.** PR #77's script (via the `spotifyscraper`
   Python library 3.9.2) fetched tracks and Spotify-owned playlists of 50 and 150 tracks (paging
-  past 100) in about 1–2 s, with no account. Albums failed in that library version (a library
-  bug, not a Spotify limit). User-made public playlists were not tested.
+  past 100) in about 1–2 s, with no account. Albums failed through PR #77's script only because
+  it passed an argument the library doesn't accept; called correctly, an 18-track album loaded in
+  0.4 s with no account. User-made public playlists also load fully with no account: 118, 229 and
+  303 songs in 1.3–1.8 s (2026-12-02). So everything in the goals works without login today.
 - **How that works** (from reading `spotifyscraper`'s source): the public embed page
   (`open.spotify.com/embed/{type}/{id}`) yields an anonymous access token; full metadata and
   paging come from the web player's GraphQL endpoint (`api-partner.spotify.com/pathfinder/v1/query`)
@@ -93,6 +95,8 @@ Checked 2026-12-01/02:
    owner can also create the file by hand (useful on Docker/Unraid).
 6. Backend: **Java inside the bot** (approach B).
 7. Take over PR #77 and credit Fabrício.
+8. Once the bot picks a YouTube video for a Spotify song, the yt-dlp library treats it exactly
+   like a pasted YouTube link (no auto-play of merely similar library songs).
 
 ## Design
 
@@ -149,14 +153,31 @@ playlists and the autoplaylist work without touching those classes.
 
 ### 3. Playing a Spotify song (lazy, at play time)
 
-When a `SpotifyAudioTrack` starts:
+**Owner decision: once a YouTube video is picked, it is treated exactly like a pasted YouTube
+link.** It goes through `YtDlpService.prepareForPlayback` like any YouTube track: it plays from
+disk if that exact video is in the yt-dlp library, Always-download and prompt modes apply, and
+"Switch" suggestions behave as today. Similar-looking library songs are **not** auto-played.
 
-1. **yt-dlp library first.** If the yt-dlp library feature is on and already holds this song
-   (matched by `SongMatcher` on title, artist and length, or ISRC), play the library file. Builder:
-   find the right hook in `YtDlpService.prepareForPlayback` / `AudioHandler.prepareForPlayback`
-   so Spotify tracks are offered to the library the same way YouTube tracks are.
-2. **Cached match.** If this Spotify song was matched before in this run, use that YouTube video.
-3. **Search.** Otherwise search YouTube (`ytsearch:` through the normal player manager, so the
+That means the YouTube video must be picked **before** `prepareForPlayback` runs, not inside
+`SpotifyAudioTrack.process()`. So, when `AudioHandler` is about to play a queued
+`SpotifyAudioTrack`:
+
+1. **Picked already?** Use the YouTube video picked by prefetch (below) or earlier in this run.
+2. **Otherwise pick it now** (steps 3–4 below), without blocking a JDA thread or the lavaplayer
+   event thread for the duration of a search: builder's choice of mechanism (for example, resolve
+   asynchronously and start playback when done). A short "finding *Song* on YouTube…" status is fine.
+3. Hand the picked YouTube track to `prepareForPlayback` and play it as usual. The queue,
+   now-playing and history still show the Spotify song's name and artists and link to the
+   Spotify song (builder: carry the Spotify song alongside the YouTube track, e.g. in user data or
+   a thin wrapper, the same way `LibraryAudioTrack` keeps the original track's info).
+
+`SpotifyAudioTrack.process()` keeps a fallback (pick and delegate) for any path that plays a
+track without going through `AudioHandler`.
+
+Picking the YouTube video:
+
+1. **Cached match.** If this Spotify song was matched before in this run, use that YouTube video.
+2. **Search.** Otherwise search YouTube (`ytsearch:` through the normal player manager, so the
    YouTube source's existing client/OAuth setup applies) for `"<first artist> - <title>"`. Score
    the results with `SongMatcher.song(...)` / `SongMatcher.score(...)`:
    - lengths must agree within `SongMatcher.toleranceMs`;
@@ -167,23 +188,23 @@ When a `SpotifyAudioTrack` starts:
      official artist channels, then "Official Audio" uploads over music videos.
    If nothing passes, try once more with `"<title> <all artists>"`. If still nothing passes,
    fail the track (below).
-4. Delegate playback to the chosen YouTube track (`processDelegate`), so seeking, repeat and the
-   normal YouTube error handling work as for any YouTube track.
 
-**Prefetch:** when a Spotify song starts playing, resolve the next queued Spotify song in the
-background (step 2/3 only, no audio), so the gap between songs stays as short as for YouTube.
-Only one song ahead, per guild.
+**Prefetch:** when any song starts playing and the next queued song is a Spotify song, pick its
+YouTube video in the background (no audio), so the gap between songs stays as short as for
+YouTube. Only one song ahead, per guild. Pasting a playlist still causes no YouTube searches.
 
-**Can't find it:** throw a `FriendlyException` (severity COMMON) with a message like
-"Couldn't find *Song* by *Artist* on YouTube, skipping." The existing `onTrackException` path
-reports it and the queue moves on. Throwing (not returning) is required: see the comment in
-`LibraryAudioTrack.process`.
+**Can't find it:** post "Couldn't find *Song* by *Artist* on YouTube, skipping." in the
+channel the track was requested from, record it like other track errors, and move on to the next
+song. In the `process()` fallback, throw a `FriendlyException` (severity COMMON) rather than
+return: see the comment in `LibraryAudioTrack.process`.
 
-**Interrupts:** stopping while a search is in progress returns quietly with the interrupt flag
-restored, exactly like `LibraryAudioTrack`.
+**Stopping:** a `/stop`, `/skip` or leave while a song's YouTube video is being picked cancels
+that pick and plays nothing; a stale pick that finishes late must not start playback. In the
+`process()` fallback, an interrupt returns quietly with the flag restored, like
+`LibraryAudioTrack`.
 
-**Repeat/clone:** `makeClone()` keeps the Spotify song and any already-chosen YouTube id, so
-repeating a song doesn't search again.
+**Repeat/clone:** repeating a Spotify song reuses its picked YouTube video; it never searches
+again in the same run.
 
 ### 4. Loading a playlist or album
 
@@ -288,7 +309,7 @@ player (the `spotifyscraper` source is a useful reference for both).
 ## Left to the builder
 
 - Exact persisted-query operation names, hashes and response shapes; page size; ISRC availability.
-- Where exactly Spotify tracks hook into the yt-dlp library's `prepareForPlayback`.
+- How `AudioHandler` picks the YouTube video before `prepareForPlayback` without blocking JDA or lavaplayer threads, and how the Spotify song travels with the picked track for display.
 - The modal/button wiring and component ids.
 - HTTP headers/user agent, and throttling of Spotify requests (start with a simple per-bot limit
   like `BilibiliRequestThrottle` if testing shows it's needed).
