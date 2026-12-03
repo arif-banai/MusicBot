@@ -96,8 +96,9 @@ public final class SpotifyResponseParser
 
         String id = requireText(trackUnion, "id");
         String title = requireText(trackUnion, "name");
-        List<String> artists = new ArrayList<>(artistNames(trackUnion.path("firstArtist").path("items")));
-        artists.addAll(artistNames(trackUnion.path("otherArtists").path("items")));
+        List<String> artists = new ArrayList<>(artistNames(trackUnion.path("firstArtist"), "items"));
+        artists.addAll(artistNames(trackUnion.path("otherArtists"), "items"));
+        artists = requireArtists(artists);
         long lengthMs = requireLong(trackUnion.path("duration"), "totalMilliseconds");
         String artworkUrl = largestArtwork(trackUnion.path("albumOfTrack").path("coverArt"));
 
@@ -114,20 +115,11 @@ public final class SpotifyResponseParser
         JsonNode albumUnion = root.path("data").path("albumUnion");
 
         String name = requireText(albumUnion, "name");
-        String owner = joinArtists(albumUnion.path("artists").path("items"));
+        String owner = joinArtists(albumUnion.path("artists"));
         String artworkUrl = largestArtwork(albumUnion.path("coverArt"));
         JsonNode tracksV2 = albumUnion.path("tracksV2");
         int total = requireInt(tracksV2, "totalCount");
-
-        List<SpotifySong> songs = new ArrayList<>();
-        for(JsonNode item : tracksV2.path("items"))
-        {
-            JsonNode track = item.path("track");
-            if(track.isMissingNode() || track.isNull() || !isPlayable(track))
-                continue;
-
-            songs.add(buildAlbumTrack(track, artworkUrl));
-        }
+        List<SpotifySong> songs = buildAlbumTracks(tracksV2, artworkUrl);
 
         return new SpotifyPage(name, owner, songs, total);
     }
@@ -141,16 +133,7 @@ public final class SpotifyResponseParser
         throwIfError(root);
         JsonNode tracksV2 = root.path("data").path("albumUnion").path("tracksV2");
         int total = requireInt(tracksV2, "totalCount");
-
-        List<SpotifySong> songs = new ArrayList<>();
-        for(JsonNode item : tracksV2.path("items"))
-        {
-            JsonNode track = item.path("track");
-            if(track.isMissingNode() || track.isNull() || !isPlayable(track))
-                continue;
-
-            songs.add(buildAlbumTrack(track, null));
-        }
+        List<SpotifySong> songs = buildAlbumTracks(tracksV2, null);
 
         return new SpotifyPage("", null, songs, total);
     }
@@ -174,7 +157,7 @@ public final class SpotifyResponseParser
         int total = requireInt(content, "totalCount");
 
         List<SpotifySong> songs = new ArrayList<>();
-        for(JsonNode item : content.path("items"))
+        for(JsonNode item : requireArray(content, "items"))
         {
             SpotifySong song = buildPlaylistTrack(item);
             if(song != null)
@@ -195,7 +178,7 @@ public final class SpotifyResponseParser
         int total = requireInt(tracks, "totalCount");
 
         List<SpotifySong> songs = new ArrayList<>();
-        for(JsonNode item : tracks.path("items"))
+        for(JsonNode item : requireArray(tracks, "items"))
         {
             SpotifySong song = buildLikedTrack(item);
             if(song != null)
@@ -281,6 +264,25 @@ public final class SpotifyResponseParser
     // ---- album/playlist/liked item builders ----
 
     /**
+     * Builds every playable song from an {@code albumUnion.tracksV2} node, shared by
+     * {@link #album(JsonNode)} (which has a cover art URL to attach) and
+     * {@link #albumTracksPage(JsonNode)} (which does not).
+     */
+    private static List<SpotifySong> buildAlbumTracks(JsonNode tracksV2, @Nullable String artworkUrl) throws SpotifyException
+    {
+        List<SpotifySong> songs = new ArrayList<>();
+        for(JsonNode item : requireArray(tracksV2, "items"))
+        {
+            JsonNode track = item.path("track");
+            if(track.isMissingNode() || track.isNull() || !isPlayable(track))
+                continue;
+
+            songs.add(buildAlbumTrack(track, artworkUrl));
+        }
+        return songs;
+    }
+
+    /**
      * Builds a song from an {@code albumUnion.tracksV2.items[].track} node. The id comes from
      * the track's {@code uri}, since album track items carry no {@code id} field of their own.
      */
@@ -288,7 +290,7 @@ public final class SpotifyResponseParser
     {
         String id = idFromUri(track, "uri");
         String title = requireText(track, "name");
-        List<String> artists = artistNames(track.path("artists").path("items"));
+        List<String> artists = requireArtists(artistNames(track.path("artists"), "items"));
         long lengthMs = requireLong(track.path("duration"), "totalMilliseconds");
 
         return new SpotifySong(id, title, artists, lengthMs, null, artworkUrl);
@@ -314,7 +316,7 @@ public final class SpotifyResponseParser
 
         String id = idFromUri(data, "uri");
         String title = requireText(data, "name");
-        List<String> artists = artistNames(data.path("artists").path("items"));
+        List<String> artists = requireArtists(artistNames(data.path("artists"), "items"));
         long lengthMs = requireLong(data.path("trackDuration"), "totalMilliseconds");
         String artworkUrl = largestArtwork(data.path("albumOfTrack").path("coverArt"));
 
@@ -337,7 +339,7 @@ public final class SpotifyResponseParser
 
         String id = idFromUri(track, "_uri");
         String title = requireText(data, "name");
-        List<String> artists = artistNames(data.path("artists").path("items"));
+        List<String> artists = requireArtists(artistNames(data.path("artists"), "items"));
         long lengthMs = requireLong(data.path("duration"), "totalMilliseconds");
         String artworkUrl = largestArtwork(data.path("albumOfTrack").path("coverArt"));
 
@@ -357,13 +359,17 @@ public final class SpotifyResponseParser
     }
 
     /**
-     * Reads {@code artists.items[].profile.name}-shaped lists, skipping any entry without a
-     * usable name.
+     * Reads a {@code <container>.items[].profile.name}-shaped list, skipping any entry
+     * without a usable name.
+     *
+     * @throws SpotifyException with {@link SpotifyException.Kind#CHANGED} if {@code items}
+     *         is missing or not an array; an empty array is legitimate (e.g. {@code
+     *         otherArtists} on a single-artist track) and returns an empty list
      */
-    private static List<String> artistNames(JsonNode items)
+    private static List<String> artistNames(JsonNode container, String itemsField) throws SpotifyException
     {
         List<String> names = new ArrayList<>();
-        for(JsonNode item : items)
+        for(JsonNode item : requireArray(container, itemsField))
         {
             String name = item.path("profile").path("name").asText("");
             if(!name.isBlank())
@@ -372,9 +378,22 @@ public final class SpotifyResponseParser
         return names;
     }
 
-    private static String joinArtists(JsonNode items)
+    private static String joinArtists(JsonNode container) throws SpotifyException
     {
-        return blankToNull(String.join(", ", artistNames(items)));
+        return blankToNull(String.join(", ", artistNames(container, "items")));
+    }
+
+    /**
+     * Combines a track's artist lists and requires at least one name: every real Spotify
+     * track has an artist, so an empty result means parsing missed something, not that the
+     * track genuinely has none.
+     */
+    private static List<String> requireArtists(List<String> artists) throws SpotifyException
+    {
+        if(artists.isEmpty())
+            throw changed("missing artists");
+
+        return artists;
     }
 
     /**
@@ -443,6 +462,20 @@ public final class SpotifyResponseParser
             throw changed("missing \"" + field + "\"");
 
         return value.asInt();
+    }
+
+    /**
+     * @throws SpotifyException with {@link SpotifyException.Kind#CHANGED} if {@code field}
+     *         is absent or not an array; an empty array (present, zero elements) passes, so
+     *         a genuinely empty collection is not mistaken for a renamed or dropped field
+     */
+    private static JsonNode requireArray(JsonNode node, String field) throws SpotifyException
+    {
+        JsonNode value = node.path(field);
+        if(!value.isArray())
+            throw changed("missing \"" + field + "\"");
+
+        return value;
     }
 
     private static SpotifyException changed(String message)

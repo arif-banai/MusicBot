@@ -74,7 +74,8 @@ class SpotifyResponseParserTest
         assertEquals("Rick Astley", song.artistsJoined());
         assertEquals(213573L, song.lengthMs());
         assertNull(song.isrc());
-        assertNotNull(song.artworkUrl());
+        assertEquals("https://i.scdn.co/image/ab67616d0000b273baf89eb11ec7c657805d2da0", song.artworkUrl(),
+                "should pick the 640-wide source, not just sources[0] (300-wide)");
         assertEquals("https://open.spotify.com/track/4cOdK2wGLETKBW3PvgPWqT", song.url());
     }
 
@@ -225,5 +226,50 @@ class SpotifyResponseParserTest
 
         SpotifyException ex = assertThrows(SpotifyException.class, () -> SpotifyResponseParser.track(malformed));
         assertEquals(Kind.CHANGED, ex.kind());
+    }
+
+    @Test
+    @DisplayName("a missing artists list raises SpotifyException(CHANGED), never NPE or an empty artist list")
+    void missingArtistsRaisesChanged() throws Exception
+    {
+        // id, name and duration are all present and well-formed; only firstArtist/otherArtists
+        // are absent (as opposed to present-but-empty, which is legitimate for otherArtists).
+        JsonNode malformed = MAPPER.readTree("""
+                {"data":{"trackUnion":{"__typename":"Track","id":"x","name":"y",
+                "duration":{"totalMilliseconds":1000}}}}
+                """);
+
+        SpotifyException ex = assertThrows(SpotifyException.class, () -> SpotifyResponseParser.track(malformed));
+        assertEquals(Kind.CHANGED, ex.kind());
+    }
+
+    @Test
+    @DisplayName("a missing items array on a page raises SpotifyException(CHANGED), never an empty page")
+    void missingItemsArrayRaisesChanged() throws Exception
+    {
+        // totalCount is present (303), but "items" itself is absent, not just empty: a renamed
+        // or dropped field, which must not look the same as a genuinely empty collection.
+        JsonNode malformed = MAPPER.readTree("""
+                {"data":{"playlistV2":{"__typename":"Playlist","name":"X",
+                "ownerV2":{"data":{"name":"Y"}},"content":{"totalCount":303}}}}
+                """);
+
+        SpotifyException ex = assertThrows(SpotifyException.class,
+                () -> SpotifyResponseParser.playlistPage(malformed));
+        assertEquals(Kind.CHANGED, ex.kind());
+    }
+
+    @Test
+    @DisplayName("a present but empty items array is a legitimate empty page, not an error")
+    void emptyItemsArrayIsNotAnError() throws Exception
+    {
+        JsonNode emptyPlaylist = MAPPER.readTree("""
+                {"data":{"playlistV2":{"__typename":"Playlist","name":"X",
+                "ownerV2":{"data":{"name":"Y"}},"content":{"totalCount":0,"items":[]}}}}
+                """);
+
+        SpotifyPage page = SpotifyResponseParser.playlistPage(emptyPlaylist);
+        assertEquals(0, page.total());
+        assertTrue(page.songs().isEmpty());
     }
 }
