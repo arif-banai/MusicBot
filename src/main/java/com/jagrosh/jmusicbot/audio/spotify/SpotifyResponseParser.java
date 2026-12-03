@@ -1,0 +1,452 @@
+/*
+ * Copyright 2026 Arif Banai (arif-banai)
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *      http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.jagrosh.jmusicbot.audio.spotify;
+
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import org.jetbrains.annotations.Nullable;
+
+import java.util.ArrayList;
+import java.util.Iterator;
+import java.util.List;
+import java.util.Locale;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
+/**
+ * Converts Spotify's pathfinder (GraphQL) and embed-page responses into typed values.
+ *
+ * <p>Every method here is a pure function of its {@link JsonNode} (or, for
+ * {@link #anonymousToken(String)}, raw HTML) input, so the whole class is tested offline
+ * against responses captured from the real web player. Fields are read with
+ * {@link JsonNode#path(String)} rather than {@code get}, so an absent or renamed field never
+ * throws a {@link NullPointerException}: it surfaces as a {@link SpotifyException} with
+ * {@link SpotifyException.Kind#CHANGED} instead, naming the response shape as the likely
+ * cause. See {@code src/test/resources/spotify/README.md} for where every
+ * {@link SpotifySong} field lives in each response.
+ *
+ * @author Arif Banai (arif-banai)
+ */
+public final class SpotifyResponseParser
+{
+    private static final ObjectMapper MAPPER = new ObjectMapper();
+    private static final Pattern NEXT_DATA = Pattern.compile(
+            "<script id=\"__NEXT_DATA__\" type=\"application/json\">(.*?)</script>", Pattern.DOTALL);
+
+    private SpotifyResponseParser() {}
+
+    /**
+     * Extracts the anonymous bearer token embedded in an {@code open.spotify.com/embed/...}
+     * page.
+     *
+     * @param embedHtml the embed page's raw HTML
+     * @return the bearer token for pathfinder requests
+     * @throws SpotifyException with {@link SpotifyException.Kind#CHANGED} if the page does
+     *         not carry the expected {@code __NEXT_DATA__} script, or it has no token
+     */
+    public static String anonymousToken(String embedHtml) throws SpotifyException
+    {
+        Matcher matcher = NEXT_DATA.matcher(embedHtml);
+        if(!matcher.find())
+            throw changed("embed page is missing the __NEXT_DATA__ script");
+
+        JsonNode root;
+        try
+        {
+            root = MAPPER.readTree(matcher.group(1));
+        }
+        catch(JsonProcessingException e)
+        {
+            throw changed("embed page's __NEXT_DATA__ script is not valid JSON");
+        }
+
+        String token = root.path("props").path("pageProps").path("state").path("settings")
+                .path("session").path("accessToken").asText("");
+        if(token.isBlank())
+            throw changed("embed page is missing an access token");
+
+        return token;
+    }
+
+    /**
+     * Parses a {@code getTrack} response.
+     *
+     * <p>Returned even when {@code playability.playable} is {@code false}: the caller asked
+     * for this exact track, so the parser does not decide whether an unplayable result is
+     * still worth surfacing.
+     */
+    public static SpotifySong track(JsonNode root) throws SpotifyException
+    {
+        throwIfError(root);
+        JsonNode trackUnion = root.path("data").path("trackUnion");
+
+        String id = requireText(trackUnion, "id");
+        String title = requireText(trackUnion, "name");
+        List<String> artists = new ArrayList<>(artistNames(trackUnion.path("firstArtist").path("items")));
+        artists.addAll(artistNames(trackUnion.path("otherArtists").path("items")));
+        long lengthMs = requireLong(trackUnion.path("duration"), "totalMilliseconds");
+        String artworkUrl = largestArtwork(trackUnion.path("albumOfTrack").path("coverArt"));
+
+        return new SpotifySong(id, title, artists, lengthMs, null, artworkUrl);
+    }
+
+    /**
+     * Parses a {@code getAlbum} response's first page: the album's metadata plus up to its
+     * {@code limit} requested tracks.
+     */
+    public static SpotifyPage album(JsonNode root) throws SpotifyException
+    {
+        throwIfError(root);
+        JsonNode albumUnion = root.path("data").path("albumUnion");
+
+        String name = requireText(albumUnion, "name");
+        String owner = joinArtists(albumUnion.path("artists").path("items"));
+        String artworkUrl = largestArtwork(albumUnion.path("coverArt"));
+        JsonNode tracksV2 = albumUnion.path("tracksV2");
+        int total = requireInt(tracksV2, "totalCount");
+
+        List<SpotifySong> songs = new ArrayList<>();
+        for(JsonNode item : tracksV2.path("items"))
+        {
+            JsonNode track = item.path("track");
+            if(track.isMissingNode() || track.isNull() || !isPlayable(track))
+                continue;
+
+            songs.add(buildAlbumTrack(track, artworkUrl));
+        }
+
+        return new SpotifyPage(name, owner, songs, total);
+    }
+
+    /**
+     * Parses a {@code queryAlbumTracks} response: a later album page, which carries only
+     * {@code playability} and {@code tracksV2} (no name, owner or cover art).
+     */
+    public static SpotifyPage albumTracksPage(JsonNode root) throws SpotifyException
+    {
+        throwIfError(root);
+        JsonNode tracksV2 = root.path("data").path("albumUnion").path("tracksV2");
+        int total = requireInt(tracksV2, "totalCount");
+
+        List<SpotifySong> songs = new ArrayList<>();
+        for(JsonNode item : tracksV2.path("items"))
+        {
+            JsonNode track = item.path("track");
+            if(track.isMissingNode() || track.isNull() || !isPlayable(track))
+                continue;
+
+            songs.add(buildAlbumTrack(track, null));
+        }
+
+        return new SpotifyPage("", null, songs, total);
+    }
+
+    /**
+     * Parses a {@code fetchPlaylist} or {@code fetchPlaylistContents} response. The first
+     * page ({@code fetchPlaylist}) carries the playlist's name and owner; later pages do not,
+     * so {@code name} comes back {@code ""} and {@code owner} {@code null} for those.
+     *
+     * <p>Local files, unavailable tracks, podcast episodes and any other non-{@code Track}
+     * item are dropped silently; they never throw.
+     */
+    public static SpotifyPage playlistPage(JsonNode root) throws SpotifyException
+    {
+        throwIfError(root);
+        JsonNode playlist = root.path("data").path("playlistV2");
+
+        String name = playlist.path("name").asText("");
+        String owner = blankToNull(playlist.path("ownerV2").path("data").path("name").asText(""));
+        JsonNode content = playlist.path("content");
+        int total = requireInt(content, "totalCount");
+
+        List<SpotifySong> songs = new ArrayList<>();
+        for(JsonNode item : content.path("items"))
+        {
+            SpotifySong song = buildPlaylistTrack(item);
+            if(song != null)
+                songs.add(song);
+        }
+
+        return new SpotifyPage(name, owner, songs, total);
+    }
+
+    /**
+     * Parses a {@code fetchLibraryTracks} ("Liked Songs") response. Non-{@code Track} items
+     * (e.g. a {@code NotFound} placeholder) are dropped silently.
+     */
+    public static SpotifyPage likedPage(JsonNode root) throws SpotifyException
+    {
+        throwIfError(root);
+        JsonNode tracks = root.path("data").path("me").path("library").path("tracks");
+        int total = requireInt(tracks, "totalCount");
+
+        List<SpotifySong> songs = new ArrayList<>();
+        for(JsonNode item : tracks.path("items"))
+        {
+            SpotifySong song = buildLikedTrack(item);
+            if(song != null)
+                songs.add(song);
+        }
+
+        return new SpotifyPage("", null, songs, total);
+    }
+
+    /**
+     * Throws a classified {@link SpotifyException} when {@code root} is one of Spotify's
+     * known error shapes. A clean response returns normally.
+     *
+     * <p>Checked, in order:
+     * <ol>
+     *     <li>A rejected bearer token ({@code {"error":{"status":...}}}, the shape returned
+     *         for a plain HTTP 401) &rarr; {@link SpotifyException.Kind#NETWORK}. The API
+     *         client is expected to catch this earlier from the HTTP status itself and retry
+     *         with a fresh token; this is a defensive fallback.</li>
+     *     <li>A top-level {@code errors[]} entry naming {@code PersistedQueryNotFound} or
+     *         {@code GRAPHQL_UNKNOWN_OPERATION_NAME} &rarr; {@link SpotifyException.Kind#CHANGED}
+     *         (the persisted-query hash rotated).</li>
+     *     <li>{@code errors[]} alongside a null {@code data.me}, or any error message
+     *         mentioning "not authorized" &rarr; {@link SpotifyException.Kind#LOGIN_REQUIRED}
+     *         (e.g. Liked Songs without a logged-in session).</li>
+     *     <li>Any other non-empty {@code errors[]} &rarr; {@link SpotifyException.Kind#CHANGED}.</li>
+     *     <li>A direct child of {@code data} (e.g. {@code trackUnion}, {@code albumUnion},
+     *         {@code playlistV2}) whose {@code __typename} is {@code NotFound} or
+     *         {@code GenericError} &rarr; {@link SpotifyException.Kind#NOT_FOUND_OR_PRIVATE}.
+     *         Only direct children are checked, since a playlist's own items can legitimately
+     *         contain a nested {@code NotFound} entry that should simply be skipped.</li>
+     * </ol>
+     */
+    public static void throwIfError(JsonNode root) throws SpotifyException
+    {
+        JsonNode statusError = root.path("error");
+        if(statusError.has("status"))
+        {
+            throw new SpotifyException(SpotifyException.Kind.NETWORK,
+                    "Spotify returned HTTP " + statusError.path("status").asInt() + ": "
+                            + statusError.path("message").asText("unknown error"));
+        }
+
+        JsonNode errors = root.path("errors");
+        if(errors.isArray() && !errors.isEmpty())
+        {
+            for(JsonNode error : errors)
+            {
+                String message = error.path("message").asText("");
+                String code = error.path("extensions").path("code").asText("");
+                if(message.equals("PersistedQueryNotFound") || code.equals("GRAPHQL_UNKNOWN_OPERATION_NAME"))
+                    throw changed("Spotify API shape changed: " + message);
+            }
+
+            boolean meIsNull = root.path("data").path("me").isNull();
+            boolean notAuthorized = false;
+            for(JsonNode error : errors)
+                if(error.path("message").asText("").toLowerCase(Locale.ROOT).contains("not authorized"))
+                    notAuthorized = true;
+
+            if(meIsNull || notAuthorized)
+                throw new SpotifyException(SpotifyException.Kind.LOGIN_REQUIRED,
+                        "Spotify requires a logged-in session for this request");
+
+            throw changed("Spotify returned an error: " + errors.get(0).path("message").asText("unknown error"));
+        }
+
+        JsonNode data = root.path("data");
+        if(data.isObject())
+        {
+            Iterator<String> fields = data.fieldNames();
+            while(fields.hasNext())
+            {
+                JsonNode child = data.path(fields.next());
+                String typename = child.path("__typename").asText("");
+                if(typename.equals("NotFound") || typename.equals("GenericError"))
+                    throw new SpotifyException(SpotifyException.Kind.NOT_FOUND_OR_PRIVATE,
+                            "Spotify reported " + typename + " for this request");
+            }
+        }
+    }
+
+    // ---- album/playlist/liked item builders ----
+
+    /**
+     * Builds a song from an {@code albumUnion.tracksV2.items[].track} node. The id comes from
+     * the track's {@code uri}, since album track items carry no {@code id} field of their own.
+     */
+    private static SpotifySong buildAlbumTrack(JsonNode track, @Nullable String artworkUrl) throws SpotifyException
+    {
+        String id = idFromUri(track, "uri");
+        String title = requireText(track, "name");
+        List<String> artists = artistNames(track.path("artists").path("items"));
+        long lengthMs = requireLong(track.path("duration"), "totalMilliseconds");
+
+        return new SpotifySong(id, title, artists, lengthMs, null, artworkUrl);
+    }
+
+    /**
+     * Builds a song from a {@code playlistV2.content.items[]} entry, or returns {@code null}
+     * for anything that is not a playable track: a local file, an unavailable track, a
+     * podcast episode, an unknown wrapper type, or a {@code null} {@code itemV2}.
+     */
+    @Nullable
+    private static SpotifySong buildPlaylistTrack(JsonNode item) throws SpotifyException
+    {
+        JsonNode itemV2 = item.path("itemV2");
+        if(itemV2.isMissingNode() || itemV2.isNull())
+            return null;
+        if(!"TrackResponseWrapper".equals(itemV2.path("__typename").asText("")))
+            return null;
+
+        JsonNode data = itemV2.path("data");
+        if(!"Track".equals(data.path("__typename").asText("")) || !isPlayable(data))
+            return null;
+
+        String id = idFromUri(data, "uri");
+        String title = requireText(data, "name");
+        List<String> artists = artistNames(data.path("artists").path("items"));
+        long lengthMs = requireLong(data.path("trackDuration"), "totalMilliseconds");
+        String artworkUrl = largestArtwork(data.path("albumOfTrack").path("coverArt"));
+
+        return new SpotifySong(id, title, artists, lengthMs, null, artworkUrl);
+    }
+
+    /**
+     * Builds a song from a {@code me.library.tracks.items[]} entry, or returns {@code null}
+     * for anything that is not a playable track (e.g. a {@code NotFound} placeholder). The id
+     * comes from the wrapping {@code track._uri}, since {@code track.data} carries no
+     * {@code uri} of its own here.
+     */
+    @Nullable
+    private static SpotifySong buildLikedTrack(JsonNode item) throws SpotifyException
+    {
+        JsonNode track = item.path("track");
+        JsonNode data = track.path("data");
+        if(!"Track".equals(data.path("__typename").asText("")) || !isPlayable(data))
+            return null;
+
+        String id = idFromUri(track, "_uri");
+        String title = requireText(data, "name");
+        List<String> artists = artistNames(data.path("artists").path("items"));
+        long lengthMs = requireLong(data.path("duration"), "totalMilliseconds");
+        String artworkUrl = largestArtwork(data.path("albumOfTrack").path("coverArt"));
+
+        return new SpotifySong(id, title, artists, lengthMs, null, artworkUrl);
+    }
+
+    // ---- small shared helpers ----
+
+    /**
+     * @return {@code false} only when {@code node.playability.playable} is explicitly
+     *         {@code false}; a missing {@code playability} is treated as playable
+     */
+    private static boolean isPlayable(JsonNode node)
+    {
+        JsonNode playable = node.path("playability").path("playable");
+        return !(playable.isBoolean() && !playable.asBoolean());
+    }
+
+    /**
+     * Reads {@code artists.items[].profile.name}-shaped lists, skipping any entry without a
+     * usable name.
+     */
+    private static List<String> artistNames(JsonNode items)
+    {
+        List<String> names = new ArrayList<>();
+        for(JsonNode item : items)
+        {
+            String name = item.path("profile").path("name").asText("");
+            if(!name.isBlank())
+                names.add(name);
+        }
+        return names;
+    }
+
+    private static String joinArtists(JsonNode items)
+    {
+        return blankToNull(String.join(", ", artistNames(items)));
+    }
+
+    /**
+     * Picks the cover art URL with the largest {@code width}, or the first source when sizes
+     * are absent (ties keep whichever source was seen first).
+     *
+     * @return the largest artwork URL, or {@code null} if {@code coverArt} has no sources
+     */
+    @Nullable
+    private static String largestArtwork(JsonNode coverArt)
+    {
+        JsonNode sources = coverArt.path("sources");
+        if(!sources.isArray() || sources.isEmpty())
+            return null;
+
+        JsonNode best = null;
+        for(JsonNode source : sources)
+            if(best == null || source.path("width").asInt(-1) > best.path("width").asInt(-1))
+                best = source;
+
+        return blankToNull(best.path("url").asText(""));
+    }
+
+    /**
+     * Derives a track id from a {@code spotify:track:<id>}-shaped uri read from {@code field},
+     * for the item shapes (album and playlist tracks) that carry no {@code id} field.
+     */
+    private static String idFromUri(JsonNode node, String field) throws SpotifyException
+    {
+        String uri = requireText(node, field);
+        int separator = uri.lastIndexOf(':');
+        if(separator < 0 || separator == uri.length() - 1)
+            throw changed("malformed uri: " + uri);
+
+        return uri.substring(separator + 1);
+    }
+
+    @Nullable
+    private static String blankToNull(String value)
+    {
+        return value.isBlank() ? null : value;
+    }
+
+    private static String requireText(JsonNode node, String field) throws SpotifyException
+    {
+        String value = node.path(field).asText(null);
+        if(value == null || value.isBlank())
+            throw changed("missing \"" + field + "\"");
+
+        return value;
+    }
+
+    private static long requireLong(JsonNode node, String field) throws SpotifyException
+    {
+        JsonNode value = node.path(field);
+        if(!value.isNumber())
+            throw changed("missing \"" + field + "\"");
+
+        return value.asLong();
+    }
+
+    private static int requireInt(JsonNode node, String field) throws SpotifyException
+    {
+        JsonNode value = node.path(field);
+        if(!value.isNumber())
+            throw changed("missing \"" + field + "\"");
+
+        return value.asInt();
+    }
+
+    private static SpotifyException changed(String message)
+    {
+        return new SpotifyException(SpotifyException.Kind.CHANGED, message);
+    }
+}
