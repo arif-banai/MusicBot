@@ -21,6 +21,7 @@ import com.jagrosh.jmusicbot.audio.spotify.SpotifyApiClient;
 import com.jagrosh.jmusicbot.audio.spotify.SpotifyCollection;
 import com.jagrosh.jmusicbot.audio.spotify.SpotifyException;
 import com.jagrosh.jmusicbot.audio.spotify.SpotifyException.Kind;
+import com.jagrosh.jmusicbot.audio.spotify.SpotifyLogin;
 import com.jagrosh.jmusicbot.audio.spotify.SpotifySong;
 import com.jagrosh.jmusicbot.audio.spotify.SpotifyTokenSource;
 import com.jagrosh.jmusicbot.audio.spotify.SpotifyWebValues;
@@ -37,9 +38,12 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -75,6 +79,13 @@ class SpotifyApiClientTest
     /** Answers a pathfinder request; tests swap it to inject errors. */
     private volatile Function<RecordedRequest, MockResponse> handler = SpotifyApiClientTest::fixtureFor;
 
+    /** Answers a login token exchange, for tests that use a real {@link SpotifyLogin}. */
+    private volatile Function<RecordedRequest, MockResponse> tokenHandler = request -> json("token-response.json");
+    private final AtomicInteger tokenExchanges = new AtomicInteger();
+
+    @TempDir
+    Path dir;
+
     private MockWebServer server;
     private HttpInterfaceManager httpManager;
     private SpotifyWebValuesProvider values;
@@ -99,6 +110,13 @@ class SpotifyApiClientTest
                 {
                     pathfinder.add(request);
                     return handler.apply(request);
+                }
+                if(path.startsWith("/api/server-time"))
+                    return json("server-time.json");
+                if(path.startsWith("/api/token"))
+                {
+                    tokenExchanges.incrementAndGet();
+                    return tokenHandler.apply(request);
                 }
                 return new MockResponse().setResponseCode(404);
             }
@@ -514,7 +532,7 @@ class SpotifyApiClientTest
     }
 
     @Test
-    @DisplayName("a login token refused twice is CHANGED too, after one retry")
+    @DisplayName("a login token refused again after invalidating is CHANGED, after one retry")
     void loginTokenRefusedTwice() throws Exception
     {
         handler = request -> json("error-unauthorized.json").setResponseCode(401);
@@ -527,6 +545,119 @@ class SpotifyApiClientTest
 
         assertEquals(2, pathfinder.size());
         assertEquals(1, refreshes.get());
+    }
+
+    /**
+     * A login token source that hands out {@code tokens} in turn, moving on each time the
+     * current one is invalidated, and is empty once they run out.
+     */
+    private static final class ScriptedLogin implements SpotifyTokenSource
+    {
+        private final List<String> tokens;
+        private final List<String> invalidated = Collections.synchronizedList(new ArrayList<>());
+        private volatile int index;
+
+        ScriptedLogin(String... tokens)
+        {
+            this.tokens = List.of(tokens);
+        }
+
+        @Override
+        public Optional<String> accessToken(HttpInterface http)
+        {
+            return index < tokens.size() ? Optional.of(tokens.get(index)) : Optional.empty();
+        }
+
+        @Override
+        public synchronized void invalidate(String token)
+        {
+            invalidated.add(token);
+            if(index < tokens.size() && tokens.get(index).equals(token))
+                index++;
+        }
+    }
+
+    @Test
+    @DisplayName("a refused login token is invalidated and the retry uses a fresh one")
+    void refusedLoginTokenIsInvalidated() throws Exception
+    {
+        handler = request -> ("Bearer " + LOGIN_TOKEN).equals(bearer(request))
+                ? json("error-unauthorized.json").setResponseCode(401)
+                : fixtureFor(request);
+        ScriptedLogin login = new ScriptedLogin(LOGIN_TOKEN, "FRESH_LOGIN_TOKEN");
+
+        SpotifyCollection liked;
+        try(HttpInterface http = httpManager.getInterface())
+        {
+            liked = client(login, 1000).likedSongs(http);
+        }
+
+        assertEquals(3, liked.songs().size());
+        assertEquals(List.of(LOGIN_TOKEN), login.invalidated);
+        assertEquals(2, pathfinder.size());
+        assertEquals("Bearer " + LOGIN_TOKEN, bearer(pathfinder.get(0)));
+        assertEquals("Bearer FRESH_LOGIN_TOKEN", bearer(pathfinder.get(1)));
+        assertEquals(0, refreshes.get());
+    }
+
+    @Test
+    @DisplayName("a refused login token with no fresh one behind it is LOGIN_REJECTED, without a values refresh")
+    void refusedLoginWithoutFreshTokenIsRejected() throws Exception
+    {
+        handler = request -> json("error-unauthorized.json").setResponseCode(401);
+        ScriptedLogin login = new ScriptedLogin(LOGIN_TOKEN);
+
+        try(HttpInterface http = httpManager.getInterface())
+        {
+            SpotifyApiClient client = client(login, 1000);
+            assertEquals(Kind.LOGIN_REJECTED, kindOf(() -> client.likedSongs(http)));
+        }
+
+        assertEquals(List.of(LOGIN_TOKEN), login.invalidated);
+        assertEquals(1, pathfinder.size(), "nothing to retry with");
+        assertEquals(0, refreshes.get(), "a rejected login is not a values problem");
+    }
+
+    @Test
+    @DisplayName("with a real login: a refused token whose cookie is then rejected is LOGIN_REJECTED")
+    void realLoginCookieRejected() throws Exception
+    {
+        handler = request -> json("error-unauthorized.json").setResponseCode(401);
+        Files.writeString(dir.resolve("spotifycookie.txt"), "NOT_A_REAL_COOKIE");
+        SpotifyLogin login = new SpotifyLogin(dir.resolve("spotifycookie.txt"), values, base, now::get);
+
+        try(HttpInterface http = httpManager.getInterface())
+        {
+            SpotifyApiClient client = client(login, 1000);
+            assertTrue(login.accessToken(http).isPresent());
+            tokenHandler = request -> json("token-response-anonymous.json");
+            assertEquals(Kind.LOGIN_REJECTED, kindOf(() -> client.likedSongs(http)));
+        }
+
+        assertEquals(SpotifyLogin.State.COOKIE_REJECTED, login.state());
+        assertEquals(2, tokenExchanges.get(), "the first login, then one fresh exchange after the 401");
+        assertEquals(1, pathfinder.size());
+        assertEquals(0, refreshes.get());
+    }
+
+    @Test
+    @DisplayName("with a real login: a refused token whose secret is then outdated asks for new values once")
+    void realLoginSecretOutdated() throws Exception
+    {
+        handler = request -> json("error-unauthorized.json").setResponseCode(401);
+        Files.writeString(dir.resolve("spotifycookie.txt"), "NOT_A_REAL_COOKIE");
+        SpotifyLogin login = new SpotifyLogin(dir.resolve("spotifycookie.txt"), values, base, now::get);
+
+        try(HttpInterface http = httpManager.getInterface())
+        {
+            SpotifyApiClient client = client(login, 1000);
+            assertTrue(login.accessToken(http).isPresent());
+            tokenHandler = request -> json("token-response-totp-expired.json");
+            assertEquals(Kind.LOGIN_REJECTED, kindOf(() -> client.likedSongs(http)));
+        }
+
+        assertEquals(SpotifyLogin.State.SECRET_OUTDATED, login.state());
+        assertEquals(1, refreshes.get(), "the login asks once; the client adds nothing");
     }
 
     @Test

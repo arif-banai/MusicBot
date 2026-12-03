@@ -52,6 +52,10 @@ import java.util.function.LongSupplier;
  * <ul>
  *     <li>A 401 drops the token and retries once with a fresh one. A second 401 is
  *         {@link Kind#CHANGED} and asks the values provider for an early refresh.</li>
+ *     <li>For the login token, "drops" means {@link SpotifyTokenSource#invalidate(String)}.
+ *         If the login then has no token to give (its cookie was rejected, or its TOTP secret
+ *         is outdated), the request is {@link Kind#LOGIN_REJECTED}; the login itself asks for
+ *         new values when the secret is the problem, so the client does not.</li>
  *     <li>A 429 is {@link Kind#RATE_LIMITED}.</li>
  *     <li>A rotated hash (or any other {@link Kind#CHANGED} error body) also asks the values
  *         provider for an early refresh.</li>
@@ -105,7 +109,7 @@ public class SpotifyApiClient
     private final Bearer anonymous = new Bearer()
     {
         @Override
-        public String token(HttpInterface http) throws SpotifyException
+        public String token(HttpInterface http, @Nullable String operationAfterRejection) throws SpotifyException
         {
             return anonymousToken(http);
         }
@@ -122,10 +126,11 @@ public class SpotifyApiClient
         }
 
         @Override
-        public SpotifyException rejectedTwice()
+        public SpotifyException rejectedTwice(String operation)
         {
             // A freshly fetched anonymous token should always work, so a second refusal
             // means the protocol moved. Check for new values early.
+            LOGGER.warn("Spotify refused a freshly fetched anonymous token for {}", operation);
             values.requestRefresh();
             return new SpotifyException(Kind.CHANGED, "Spotify rejected a freshly fetched anonymous token");
         }
@@ -134,22 +139,35 @@ public class SpotifyApiClient
     private final Bearer loggedIn = new Bearer()
     {
         @Override
-        public String token(HttpInterface http) throws SpotifyException
+        public String token(HttpInterface http, @Nullable String operationAfterRejection) throws SpotifyException
         {
-            return loginToken(http).orElseThrow(SpotifyApiClient::loginRequired);
+            Optional<String> token = loginToken(http);
+            if(token.isPresent())
+                return token.get();
+            if(operationAfterRejection == null)
+                throw loginRequired();
+
+            // The login dropped the refused token and could not get a new one: its cookie was
+            // rejected or its secret is outdated. The login logs which and, for an outdated
+            // secret, asks for new values itself.
+            LOGGER.warn("Spotify refused the login token for {} and the login could not get a new one", operationAfterRejection);
+            throw new SpotifyException(Kind.LOGIN_REJECTED, "Spotify no longer accepts the saved login");
         }
 
         @Override
         public void rejected(String token)
         {
-            // SpotifyTokenSource has no way to drop a token; the retry asks it again.
+            if(login != null)
+                login.invalidate(token);
         }
 
         @Override
-        public SpotifyException rejectedTwice()
+        public SpotifyException rejectedTwice(String operation)
         {
-            // Same as the anonymous token (ruling R2): without a way to drop the login token,
-            // a second refusal cannot be pinned on the cookie.
+            // The login handed over a fresh token (or one it could not drop) and Spotify refused
+            // that too, so the cookie is not the obvious culprit: treat it like the anonymous
+            // token and check for new values early.
+            LOGGER.warn("Spotify refused the login token for {} again, after asking the login for a new one", operation);
             values.requestRefresh();
             return new SpotifyException(Kind.CHANGED, "Spotify rejected the logged-in session's token twice");
         }
@@ -369,13 +387,17 @@ public class SpotifyApiClient
      */
     private interface Bearer
     {
-        String token(HttpInterface http) throws SpotifyException;
+        /**
+         * @param operationAfterRejection {@code null} on the first attempt; on the retry after
+         *        a 401, the operation that was refused
+         */
+        String token(HttpInterface http, @Nullable String operationAfterRejection) throws SpotifyException;
 
         /** Forget {@code token} so the retry gets a fresh one. */
         void rejected(String token);
 
-        /** The error once a fresh token has been refused too. */
-        SpotifyException rejectedTwice();
+        /** Logs and returns the error once a fresh token has been refused too. */
+        SpotifyException rejectedTwice(String operation);
     }
 
     /**
@@ -393,7 +415,7 @@ public class SpotifyApiClient
 
         for(int attempt = 0; attempt < 2; attempt++)
         {
-            String token = bearer.token(http);
+            String token = bearer.token(http, attempt == 0 ? null : operation);
             HttpGet request = new HttpGet(url);
             request.setHeader("Authorization", "Bearer " + token);
             request.setHeader("app-platform", "WebPlayer");
@@ -410,8 +432,7 @@ public class SpotifyApiClient
             return checkBody(response, operation);
         }
 
-        LOGGER.warn("Spotify refused a fresh token twice for {}", operation);
-        throw bearer.rejectedTwice();
+        throw bearer.rejectedTwice(operation);
     }
 
     /**
@@ -508,11 +529,22 @@ public class SpotifyApiClient
         }
     }
 
-    private record Response(int status, String body)
+    record Response(int status, String body)
     {
+        @Override
+        public String toString()
+        {
+            return "Response[status=" + status + "]";
+        }
     }
 
-    private static Response execute(HttpInterface http, HttpGet request, String what) throws SpotifyException
+    /**
+     * Runs {@code request} and reads the whole body. Never puts the request's headers or the
+     * body in the exception message.
+     *
+     * @param what names the request in error messages
+     */
+    static Response execute(HttpInterface http, HttpGet request, String what) throws SpotifyException
     {
         try(CloseableHttpResponse response = http.execute(request))
         {
@@ -532,7 +564,7 @@ public class SpotifyApiClient
         }
     }
 
-    private static void applyBrowserHeaders(HttpGet request)
+    static void applyBrowserHeaders(HttpGet request)
     {
         request.setHeader("Accept-Language", "en");
         request.setHeader("User-Agent", USER_AGENT);
@@ -551,12 +583,12 @@ public class SpotifyApiClient
         return URLEncoder.encode(value, StandardCharsets.UTF_8);
     }
 
-    private static SpotifyException rateLimited()
+    static SpotifyException rateLimited()
     {
         return new SpotifyException(Kind.RATE_LIMITED, "Spotify is limiting requests right now");
     }
 
-    private static SpotifyException network(int status, String what)
+    static SpotifyException network(int status, String what)
     {
         return new SpotifyException(Kind.NETWORK, "Spotify answered HTTP " + status + " for " + what);
     }

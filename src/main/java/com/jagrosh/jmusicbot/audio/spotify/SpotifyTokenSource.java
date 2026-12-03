@@ -34,4 +34,16 @@ public interface SpotifyTokenSource
      *         never logged by callers
      */
     Optional<String> accessToken(HttpInterface http);
+
+    /**
+     * Called when Spotify refused {@code token}, before the caller asks for a token again.
+     * A source that caches tokens should drop {@code token} (only if it is still the cached
+     * one), so the next {@link #accessToken(HttpInterface)} fetches a fresh one. The default
+     * does nothing.
+     *
+     * @param token the refused token, as {@link #accessToken(HttpInterface)} returned it
+     */
+    default void invalidate(String token)
+    {
+    }
 }
