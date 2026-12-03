@@ -1,4 +1,4 @@
-// Excerpt of https://open.spotifycdn.com/cdn/build/web-player/web-player.fd85c204.js captured 2026-12-02.
+// Excerpt of https://open.spotifycdn.com/cdn/build/web-player/web-player.fd85c204.js captured 2026-12-03 UTC.
 // Each line below is a byte-exact slice of the (single-line, minified) bundle; see README.md.
 let a=new i.l("getTrack","query","e7b1bf4e95cb3d733d48b442f93006e9712fd504e8b88d7a82e6e3bac9306a6b",null);
 let n=new i.l("getAlbum","query","0b6ce3511e1b02e4a40fa95440f992acbe85080eb308af9194322d708fc1914f",null),a=new i.l("queryAlbumTracks","query","0b6ce3511e1b02e4a40fa95440f992acbe85080eb308af9194322d708fc1914f",null);

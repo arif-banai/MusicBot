@@ -1,6 +1,6 @@
 # Spotify fixtures
 
-Captured 2026-12-02 (around 01:50 UTC) from a US IP, without logging in and without any cookie.
+Captured 2026-12-03 around 01:50 UTC (evening of 2026-12-02 US Eastern) from a US IP, without logging in and without any cookie.
 Anonymous token from the embed page. Requests used `Accept-Language: en` and a desktop Chrome
 User-Agent. Pathfinder requests were `GET https://api-partner.spotify.com/pathfinder/v1/query`.
 The hashes came from the live web-player bundle `web-player.fd85c204.js`, the same values as
@@ -8,9 +8,25 @@ The hashes came from the live web-player bundle `web-player.fd85c204.js`, the sa
 
 Sanitising: access tokens are replaced with `TEST_ACCESS_TOKEN`. The embed page's
 `correlationId` equals the `sp_t` cookie Spotify set, so it is zeroed. In token bodies,
-`_notes` and the 400 body's `trace` are replaced with `"(trimmed)"`. Other user names in
-the local/unavailable fixture are replaced with `test-user`. No other values were edited
-unless the table says so.
+`_notes` and the 400 body's `trace` are replaced with `"(trimmed)"`.
+
+Personal data: every Spotify user other than the owner of the 303-song playlist
+(`spotify:user:124192786`) has `name`/`username` set to `test-user`, `uri` set to
+`spotify:user:test-user`, and `avatar`/`socialHandle` set to null. This covers the
+collaborator in `playlist-page1.json` `members` and every `addedBy` in the local/unavailable
+fixture. The small creator's podcast episode in that fixture also has its titles,
+description, show, publisher, uris and cover URLs replaced with `test-…` placeholders. No
+other values were edited unless the table says so.
+
+Token bodies: the four `token-response*.json` files with a token all share
+`accessTokenExpirationTimestampMs` 1796265983564. They came from one burst of requests
+seconds apart, and Spotify returned the same anonymous token to each (`token-response.json`
+is derived from the v61 one).
+
+Playlist pages are large, minified files on purpose. The plan wants 303 songs in two pages,
+so a page must hold at least 152 items. A real item is about 4.6 KB; slimming items 3+ to
+about 1.1 KB and minifying keeps the pair at about 370 KB. Pretty-printing would roughly
+double that.
 
 ## Fixtures
 
@@ -20,9 +36,9 @@ unless the table says so.
 | `track.json` | `getTrack` `{"uri":"spotify:track:4cOdK2wGLETKBW3PvgPWqT"}` | lists longer than 2 trimmed to 2 (artist discography, album track list), except image `sources` |
 | `album.json` | `getAlbum` `{"uri":"spotify:album:4aawyAB9vmqN3uQ7FjRGTy","locale":"","offset":0,"limit":50}` | all 18 tracks kept; other lists trimmed to 2 |
 | `album-tracks-page.json` | `queryAlbumTracks` `{"uri":"spotify:album:4C4LvbYS0pxXLW5sGD9EK5","offset":30,"limit":10}` (36-track album) | none (last page, 6 items) |
-| `playlist-page1.json` | `fetchPlaylist` `{"uri":"spotify:playlist:4YpAPlXAVfWMMAPwGoSSHf","offset":0,"limit":200,"enableWatchFeedEntrypoint":false}` | 200 items. Items 0-2 are verbatim; items 3+ drop `itemV3`, `addedBy`, `itemV2.data.associationsV3` and `itemV2.data.playlistAudioAttributes`. Minified. |
+| `playlist-page1.json` | `fetchPlaylist` `{"uri":"spotify:playlist:4YpAPlXAVfWMMAPwGoSSHf","offset":0,"limit":200,"enableWatchFeedEntrypoint":false}` | 200 items. Items 0-2 are verbatim; items 3+ drop `itemV3`, `addedBy`, `itemV2.data.associationsV3` and `itemV2.data.playlistAudioAttributes`. Collaborator in `members.items[1]` scrubbed to `test-user`. Minified. |
 | `playlist-page2.json` | `fetchPlaylistContents` `{"uri":"spotify:playlist:4YpAPlXAVfWMMAPwGoSSHf","offset":200,"limit":200}` | 103 items, slimmed the same way. 200 + 103 = `totalCount` 303 |
-| `playlist-with-local-and-unavailable.json` | `fetchPlaylistContents` `{"uri":"spotify:playlist:0EoRevHK2iiDPuOG6o20vc","offset":69,"limit":5}` | **Spliced.** The 5 real items (Track, Track `COUNTRY_RESTRICTED`, LocalTrack, Track, Track) plus three real items from `fetchPlaylist` of `spotify:playlist:1fbaZ3sbMaVDsEGaSJKNsx` inserted (RestrictedContent, Episode, NotFound). Order: T, unavailable, local, restricted, T, episode, notfound, T. `pagingInfo`/`totalCount` are the window's real values. User names scrubbed. |
+| `playlist-with-local-and-unavailable.json` | `fetchPlaylistContents` `{"uri":"spotify:playlist:0EoRevHK2iiDPuOG6o20vc","offset":69,"limit":5}` | **Spliced.** The 5 real items (Track, Track `COUNTRY_RESTRICTED`, LocalTrack, Track, Track) plus three real items from `fetchPlaylist` of `spotify:playlist:1fbaZ3sbMaVDsEGaSJKNsx` inserted (RestrictedContent, Episode, NotFound). Order: T, unavailable, local, restricted, T, episode, notfound, T. `pagingInfo`/`totalCount` are the window's real values. User names scrubbed; the episode's titles, show, publisher, uris and cover URLs replaced with placeholders. |
 | `liked-page.json` | (would be `fetchLibraryTracks` `{"offset":0,"limit":50}`) | **HAND-BUILT; not a capture.** No login was available. The shape comes from the bundle's `fetchLibraryTracks` mapper (see below). It uses data from the first 3 tracks of `playlist-page1.json`, plus one non-Track item (`NotFound`). |
 | `error-persisted-query-not-found.json` | `getTrack` with sha256 `000…0` | none |
 | `error-not-found.json` | `fetchPlaylist` uri `spotify:playlist:0000000000000000000000` | none |
@@ -61,9 +77,12 @@ edits, then check that no token or cookie value made it into this folder.
 
 - `GET https://api-partner.spotify.com/pathfinder/v1/query?operationName=<op>&variables=<url-encoded compact JSON>&extensions=<url-encoded compact JSON>`
 - `extensions` = `{"persistedQuery":{"version":1,"sha256Hash":"<hash from web-values.json>"}}`
-- Headers: `Authorization: Bearer <token>` (required), `app-platform: WebPlayer`,
-  `Accept: application/json`, `Accept-Language: en` (display names are localised),
-  and a browser `User-Agent`. No `client-token` was needed.
+- Headers: only `Authorization: Bearer <token>` is required. A `getTrack` probe with only
+  that header, or with a `Java-http-client` User-Agent, got the same 200 response. All
+  captures also sent `app-platform: WebPlayer`, `Accept: application/json`,
+  `Accept-Language: en` (display names are localised) and a browser `User-Agent`. Sending
+  them is harmless and closer to the web player. No `client-token` was needed. The embed
+  page also loads without a User-Agent.
 - `POST https://api-partner.spotify.com/pathfinder/v2/query` also works, with JSON body
   `{"variables":…,"operationName":…,"extensions":…}`. It returned a response of the same size for
   `getTrack`. GET v1 is the simpler choice.
@@ -78,7 +97,7 @@ edits, then check that no token or cookie value made it into this folder.
 | `queryAlbumTracks` | `{"uri":"spotify:album:<id>","offset":O,"limit":N}` | `data.albumUnion` with only `__typename`, `playability`, `tracksV2` | later pages |
 | `fetchPlaylist` | `{"uri":"spotify:playlist:<id>","offset":0,"limit":N,"enableWatchFeedEntrypoint":false}` | `data.playlistV2` | first page with metadata (name, owner) |
 | `fetchPlaylistContents` | `{"uri":"spotify:playlist:<id>","offset":O,"limit":N}` | `data.playlistV2` with only `__typename`, `content` | later pages |
-| `fetchLibraryTracks` | `{"offset":O,"limit":N}` | `data.me.library.tracks` (`__typename` `UserLibraryTrackPage`) | needs login; newest first |
+| `fetchLibraryTracks` | `{"offset":O,"limit":N}` | `data.me.library.tracks` (`__typename` `UserLibraryTrackPage`) | needs login; order not verified (the spec expects newest first, like Spotify) |
 
 - `getAlbum` and `queryAlbumTracks` share one hash, and so do `fetchPlaylist`,
   `fetchPlaylistContents` and `fetchPlaylistMetadata`. One persisted document holds several
@@ -218,7 +237,14 @@ ISRC appears nowhere: not in `getTrack`, `getAlbum`, the playlist operations or 
     `{"error":{"code":400,"message":"Unauthorized request",…}}`. With an expired version the
     400 body also carries `totpVerExpired`.
   - `totpVerExpired` is a **string** (`"warning"`/`"error"`), not a boolean.
-- Map `"error"` to SECRET_OUTDATED (try the next listed version first). Ignore `"warning"`.
+- Classify in this order:
+  1. HTTP 400 → bad code.
+  2. `totpVerExpired == "error"` → SECRET_OUTDATED (try the next listed version first). Check
+     this before `isAnonymous`, because every captured `"error"` body also has
+     `isAnonymous:true` and an anonymous token.
+  3. `isAnonymous` (see below).
+
+  Ignore `"warning"`.
 - **A good cookie** should give `isAnonymous:false`. That was not captured; see
   `token-response.json`.
 - **A rejected or expired `sp_dc`:** not captured, because no cookie was used. The reference
@@ -254,6 +280,10 @@ ISRC appears nowhere: not in `getTrack`, `getAlbum`, the playlist operations or 
      too. `web-values.json` keeps all of them, newest first.
 4. **TOTP parameters:** `({period:30,algorithm:"SHA1",digits:6,secret:eB.secret})`. A checker
    may assert these are unchanged.
+
+Verified: the regexes above, run on `webplayer-index-sample.html` and
+`webplayer-bundle-sample.js`, reproduce `web-values.json` exactly (all six hashes, plus the
+three secrets after JS-unescaping).
 
 ## TOTP reference vector
 
