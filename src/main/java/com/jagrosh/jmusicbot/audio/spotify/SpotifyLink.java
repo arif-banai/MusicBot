@@ -1,6 +1,5 @@
 /*
  * Copyright 2026 Arif Banai (arif-banai)
- * Copyright 2026 Fabrício (347fabricio)
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -18,6 +17,7 @@ package com.jagrosh.jmusicbot.audio.spotify;
 
 import java.net.URI;
 import java.net.URISyntaxException;
+import java.util.Locale;
 import java.util.Optional;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -115,7 +115,7 @@ public record SpotifyLink(Type type, String id)
 
     private static Type resolveType(String segment)
     {
-        return switch(segment.toLowerCase())
+        return switch(segment.toLowerCase(Locale.ROOT))
         {
             case "track" -> Type.TRACK;
             case "album" -> Type.ALBUM;
@@ -135,6 +135,6 @@ public record SpotifyLink(Type type, String id)
         if(type == Type.LIKED)
             return "spotify:liked";
 
-        return "https://" + HOST + "/" + type.name().toLowerCase() + "/" + id;
+        return "https://" + HOST + "/" + type.name().toLowerCase(Locale.ROOT) + "/" + id;
     }
 }

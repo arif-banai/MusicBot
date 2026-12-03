@@ -1,6 +1,5 @@
 /*
  * Copyright 2026 Arif Banai (arif-banai)
- * Copyright 2026 Fabrício (347fabricio)
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -23,6 +22,8 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+
+import java.util.Locale;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -190,5 +191,35 @@ class SpotifyLinkTest
     void canonicalUrlForLiked()
     {
         assertEquals("spotify:liked", new SpotifyLink(Type.LIKED, "").canonicalUrl());
+    }
+
+    @Test
+    @DisplayName("canonicalUrl() for ALBUM and PLAYLIST lowercase the type segment correctly")
+    void canonicalUrlForAlbumAndPlaylist()
+    {
+        assertEquals("https://open.spotify.com/album/4aawyAB9vmqN3uR72i224B",
+                new SpotifyLink(Type.ALBUM, "4aawyAB9vmqN3uR72i224B").canonicalUrl());
+        assertEquals("https://open.spotify.com/playlist/37i9dQZF1DXcBWIGoYBM5M",
+                new SpotifyLink(Type.PLAYLIST, "37i9dQZF1DXcBWIGoYBM5M").canonicalUrl());
+    }
+
+    @Test
+    @DisplayName("canonicalUrl() and parsing stay locale-independent under a Turkish default locale")
+    void localeIndependentUnderTurkishDefault()
+    {
+        Locale previous = Locale.getDefault();
+        Locale.setDefault(new Locale("tr", "TR"));
+        try
+        {
+            assertEquals("https://open.spotify.com/playlist/37i9dQZF1DXcBWIGoYBM5M",
+                    new SpotifyLink(Type.PLAYLIST, "37i9dQZF1DXcBWIGoYBM5M").canonicalUrl());
+
+            SpotifyLink link = SpotifyLink.parse("https://open.spotify.com/PLAYLIST/37i9dQZF1DXcBWIGoYBM5M").orElseThrow();
+            assertEquals(Type.PLAYLIST, link.type());
+        }
+        finally
+        {
+            Locale.setDefault(previous);
+        }
     }
 }
