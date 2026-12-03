@@ -46,4 +46,14 @@ public interface SpotifyTokenSource
     default void invalidate(String token)
     {
     }
+
+    /**
+     * Says why {@link #accessToken(HttpInterface)} came back empty: {@code true} if Spotify
+     * refused the login itself (a rejected cookie, an outdated secret), {@code false} if there
+     * is no login or the failure may be temporary. The default is {@code false}.
+     */
+    default boolean isRejected()
+    {
+        return false;
+    }
 }

@@ -556,6 +556,7 @@ class SpotifyApiClientTest
         private final List<String> tokens;
         private final List<String> invalidated = Collections.synchronizedList(new ArrayList<>());
         private volatile int index;
+        private volatile boolean rejected;
 
         ScriptedLogin(String... tokens)
         {
@@ -574,6 +575,12 @@ class SpotifyApiClientTest
             invalidated.add(token);
             if(index < tokens.size() && tokens.get(index).equals(token))
                 index++;
+        }
+
+        @Override
+        public boolean isRejected()
+        {
+            return rejected;
         }
     }
 
@@ -601,11 +608,12 @@ class SpotifyApiClientTest
     }
 
     @Test
-    @DisplayName("a refused login token with no fresh one behind it is LOGIN_REJECTED, without a values refresh")
+    @DisplayName("a refused login token with no fresh one behind it, the login rejected, is LOGIN_REJECTED without a values refresh")
     void refusedLoginWithoutFreshTokenIsRejected() throws Exception
     {
         handler = request -> json("error-unauthorized.json").setResponseCode(401);
         ScriptedLogin login = new ScriptedLogin(LOGIN_TOKEN);
+        login.rejected = true;
 
         try(HttpInterface http = httpManager.getInterface())
         {
@@ -616,6 +624,46 @@ class SpotifyApiClientTest
         assertEquals(List.of(LOGIN_TOKEN), login.invalidated);
         assertEquals(1, pathfinder.size(), "nothing to retry with");
         assertEquals(0, refreshes.get(), "a rejected login is not a values problem");
+    }
+
+    @Test
+    @DisplayName("a refused login token with no fresh one behind it, the login not rejected, is NETWORK")
+    void refusedLoginWithoutFreshTokenNotRejectedIsNetwork() throws Exception
+    {
+        handler = request -> json("error-unauthorized.json").setResponseCode(401);
+        ScriptedLogin login = new ScriptedLogin(LOGIN_TOKEN);
+
+        SpotifyException e;
+        try(HttpInterface http = httpManager.getInterface())
+        {
+            SpotifyApiClient client = client(login, 1000);
+            e = assertThrows(SpotifyException.class, () -> client.likedSongs(http));
+        }
+
+        assertEquals(Kind.NETWORK, e.kind());
+        assertEquals("Couldn't reach Spotify's login right now", e.getMessage());
+        assertEquals(1, pathfinder.size());
+        assertEquals(0, refreshes.get());
+    }
+
+    @Test
+    @DisplayName("with a real login: a refused token whose re-exchange fails transiently is NETWORK, and the login stays OK")
+    void realLoginTransientReexchange() throws Exception
+    {
+        handler = request -> json("error-unauthorized.json").setResponseCode(401);
+        Files.writeString(dir.resolve("spotifycookie.txt"), "NOT_A_REAL_COOKIE");
+        SpotifyLogin login = new SpotifyLogin(dir.resolve("spotifycookie.txt"), values, base, now::get);
+
+        try(HttpInterface http = httpManager.getInterface())
+        {
+            SpotifyApiClient client = client(login, 1000);
+            assertTrue(login.accessToken(http).isPresent());
+            tokenHandler = request -> new MockResponse().setResponseCode(503);
+            assertEquals(Kind.NETWORK, kindOf(() -> client.likedSongs(http)));
+        }
+
+        assertEquals(SpotifyLogin.State.OK, login.state());
+        assertEquals(0, refreshes.get());
     }
 
     @Test

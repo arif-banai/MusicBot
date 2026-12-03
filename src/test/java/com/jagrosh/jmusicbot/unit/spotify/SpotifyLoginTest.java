@@ -457,20 +457,123 @@ class SpotifyLoginTest
     }
 
     @Test
-    @DisplayName("an HTTP 400 (bad TOTP code) is SECRET_OUTDATED")
-    void badTotpIsSecretOutdated() throws Exception
+    @DisplayName("a bare 400 (refused code) is retried once in the next TOTP window, then refreshes values and stays transient")
+    void refusedCodeRetriesNextWindow() throws Exception
     {
         tokenHandler = request -> json("token-response-bad-totp.json").setResponseCode(400);
+        writeCookie(COOKIE);
+        SpotifyLogin login = login();
+        List<State> changes = Collections.synchronizedList(new ArrayList<>());
+        login.setStateListener(changes::add);
+        long windowStart = Math.floorDiv(now.get(), 30_000L) * 30_000L;
+
+        List<ILoggingEvent> events = captureLogs(() ->
+        {
+            try(HttpInterface http = httpManager.getInterface())
+            {
+                assertEquals(Optional.empty(), login.accessToken(http));
+                assertEquals(0, refreshes.get(), "one refused code is not yet a values problem");
+                now.set(windowStart + 29_999L);
+                assertEquals(Optional.empty(), login.accessToken(http));
+                assertEquals(1, tokenRequests.size(), "no retry within the same window");
+
+                now.set(windowStart + 30_000L);
+                assertEquals(Optional.empty(), login.accessToken(http));
+                assertEquals(2, tokenRequests.size(), "one retry in the next window");
+                assertEquals(2, serverTimeFetches.get(), "with a fresh server time");
+                assertEquals(1, refreshes.get(), "a second refusal asks for new values");
+
+                now.addAndGet(29_999L);
+                assertEquals(Optional.empty(), login.accessToken(http));
+                assertEquals(2, tokenRequests.size(), "then transient: nothing for 30 s");
+
+                now.addAndGet(1L);
+                assertEquals(Optional.empty(), login.accessToken(http));
+                assertEquals(3, tokenRequests.size());
+                assertEquals(1, refreshes.get(), "values are asked for once per streak");
+
+                tokenHandler = request -> json("token-response.json");
+                now.addAndGet(30_000L);
+                assertEquals(Optional.of(TOKEN), login.accessToken(http));
+            }
+        });
+
+        assertEquals(State.OK, login.state());
+        assertEquals(List.of(), changes, "a refused code never leaves OK");
+        List<String> warnings = events.stream().filter(e -> e.getLevel() == Level.WARN).map(ILoggingEvent::getFormattedMessage).toList();
+        assertEquals(1, warnings.size(), warnings.toString());
+        assertTrue(warnings.get(0).contains("clock"), warnings.get(0));
+    }
+
+    @Test
+    @DisplayName("a 400 whose body says totpVerExpired error is SECRET_OUTDATED, and its warning does not blame the clock")
+    void expiredVersion400IsSecretOutdated() throws Exception
+    {
+        tokenHandler = request -> new MockResponse().setResponseCode(400)
+                .setBody("{\"error\":{\"code\":400,\"message\":\"Unauthorized request\"},\"totpVerExpired\":\"error\"}");
+        writeCookie(COOKIE);
+        SpotifyLogin login = login();
+
+        List<ILoggingEvent> events = captureLogs(() ->
+        {
+            try(HttpInterface http = httpManager.getInterface())
+            {
+                assertEquals(Optional.empty(), login.accessToken(http));
+            }
+        });
+
+        assertEquals(State.SECRET_OUTDATED, login.state());
+        assertTrue(login.isRejected());
+        assertEquals(1, refreshes.get());
+        List<String> warnings = events.stream().filter(e -> e.getLevel() == Level.WARN).map(ILoggingEvent::getFormattedMessage).toList();
+        assertEquals(1, warnings.size(), warnings.toString());
+        assertFalse(warnings.get(0).contains("clock"), warnings.get(0));
+    }
+
+    @Test
+    @DisplayName("new values with the same TOTP version but different secret bytes let an outdated login try again")
+    void sameVersionNewSecretRetries() throws Exception
+    {
+        tokenHandler = request -> json("token-response-totp-expired.json");
         writeCookie(COOKIE);
         SpotifyLogin login = login();
 
         try(HttpInterface http = httpManager.getInterface())
         {
             assertEquals(Optional.empty(), login.accessToken(http));
+            assertEquals(State.SECRET_OUTDATED, login.state());
+
+            SpotifyWebValues old = values.current();
+            List<SpotifyWebValues.TotpSecret> secrets = new ArrayList<>(old.totp());
+            secrets.set(0, new SpotifyWebValues.TotpSecret(61, "FIXEDSECRETBYTES"));
+            assertTrue(values.offer(new SpotifyWebValues(old.version() + 1, old.operations(), secrets)));
+            tokenHandler = request -> json("token-response.json");
+
+            assertEquals(Optional.of(TOKEN), login.accessToken(http));
         }
 
-        assertEquals(State.SECRET_OUTDATED, login.state());
-        assertEquals(1, refreshes.get());
+        assertEquals(State.OK, login.state());
+        assertEquals(2, tokenRequests.size());
+        assertEquals(SpotifyLogin.totp("FIXEDSECRETBYTES", now.get() / 1000),
+                tokenRequests.get(1).getRequestUrl().queryParameter("totp"));
+    }
+
+    @Test
+    @DisplayName("isRejected is true only when Spotify refused the cookie or the secret")
+    void isRejectedFollowsState() throws Exception
+    {
+        SpotifyLogin login = login();
+        assertFalse(login.isRejected(), "NO_COOKIE");
+        assertFalse(SpotifyLogin.disabled().isRejected(), "OFF");
+
+        tokenHandler = request -> anonymousToken();
+        writeCookie(COOKIE);
+        try(HttpInterface http = httpManager.getInterface())
+        {
+            login.accessToken(http);
+        }
+        assertEquals(State.COOKIE_REJECTED, login.state());
+        assertTrue(login.isRejected());
     }
 
     @Test
@@ -513,12 +616,138 @@ class SpotifyLoginTest
         {
             assertEquals(Optional.empty(), login.accessToken(http));
             tokenHandler = request -> json("token-response.json");
+            now.addAndGet(29_999L);
+            assertEquals(Optional.empty(), login.accessToken(http), "no new attempt for 30 s");
+            assertEquals(1, tokenRequests.size());
+            now.addAndGet(1L);
             assertEquals(Optional.of(TOKEN), login.accessToken(http));
         }
 
         assertEquals(State.OK, login.state());
         assertEquals(List.of(), changes);
         assertEquals(2, tokenRequests.size());
+    }
+
+    @Test
+    @DisplayName("tryCookie is not held back by a recent transient failure")
+    void tryCookieIgnoresTransientBackoff() throws Exception
+    {
+        tokenHandler = request -> new MockResponse().setResponseCode(503);
+        writeCookie("OLDCOOKIE");
+        SpotifyLogin login = login();
+
+        try(HttpInterface http = httpManager.getInterface())
+        {
+            assertEquals(Optional.empty(), login.accessToken(http));
+            tokenHandler = request -> json("token-response.json");
+            assertEquals(State.OK, login.tryCookie(http, COOKIE));
+            assertEquals(Optional.of(TOKEN), login.accessToken(http));
+        }
+
+        assertEquals(2, tokenRequests.size());
+    }
+
+    @Test
+    @DisplayName("a refresh that fails transiently keeps using the cached token until it really expires")
+    void keepsValidTokenWhenRefreshFails() throws Exception
+    {
+        writeCookie(COOKIE);
+        SpotifyLogin login = login();
+
+        try(HttpInterface http = httpManager.getInterface())
+        {
+            assertEquals(Optional.of(TOKEN), login.accessToken(http));
+
+            tokenHandler = request -> new MockResponse().setResponseCode(503);
+            now.set(EXPIRY - 30_000L);
+            assertEquals(Optional.of(TOKEN), login.accessToken(http), "refresh failed; old token still valid");
+            assertEquals(Optional.of(TOKEN), login.accessToken(http), "backing off; old token still valid");
+            assertEquals(2, tokenRequests.size(), "one failed refresh, then no request while backing off");
+
+            now.set(EXPIRY);
+            assertEquals(Optional.empty(), login.accessToken(http), "expired and the refresh fails again");
+        }
+
+        assertEquals(3, tokenRequests.size());
+        assertEquals(State.OK, login.state());
+    }
+
+    @Test
+    @DisplayName("tryCookie with an expired secret returns SECRET_OUTDATED, asks for new values once and saves nothing")
+    void tryCookieSecretOutdated() throws Exception
+    {
+        tokenHandler = request -> json("token-response-totp-expired.json");
+        SpotifyLogin login = login();
+        List<State> changes = Collections.synchronizedList(new ArrayList<>());
+        login.setStateListener(changes::add);
+
+        try(HttpInterface http = httpManager.getInterface())
+        {
+            assertEquals(State.SECRET_OUTDATED, login.tryCookie(http, COOKIE));
+        }
+
+        assertEquals(1, refreshes.get());
+        assertFalse(Files.exists(cookieFile));
+        assertEquals(State.NO_COOKIE, login.state(), "the saved login is unchanged");
+        assertEquals(List.of(), changes);
+    }
+
+    @Test
+    @DisplayName("tryCookie reports a refused code as CHANGED, mentions the clock and saves nothing")
+    void tryCookieRefusedCode() throws Exception
+    {
+        tokenHandler = request -> json("token-response-bad-totp.json").setResponseCode(400);
+        SpotifyLogin login = login();
+
+        try(HttpInterface http = httpManager.getInterface())
+        {
+            SpotifyException e = assertThrows(SpotifyException.class, () -> login.tryCookie(http, COOKIE));
+            assertEquals(SpotifyException.Kind.CHANGED, e.kind());
+            assertTrue(e.getMessage().contains("clock"), e.getMessage());
+        }
+
+        assertFalse(Files.exists(cookieFile));
+        assertEquals(State.NO_COOKIE, login.state());
+    }
+
+    @Test
+    @DisplayName("the cookie does not follow a redirect to another host")
+    void cookieDoesNotFollowRedirect() throws Exception
+    {
+        MockWebServer other = new MockWebServer();
+        List<RecordedRequest> redirected = Collections.synchronizedList(new ArrayList<>());
+        other.setDispatcher(new Dispatcher()
+        {
+            @Override
+            public MockResponse dispatch(RecordedRequest request)
+            {
+                redirected.add(request);
+                return json("token-response.json");
+            }
+        });
+        other.start();
+        try
+        {
+            // Same machine, different host name: cookies ignore ports, so the host must differ.
+            String host = server.url("/").host().equals("127.0.0.1") ? "localhost" : "127.0.0.1";
+            String target = "http://" + host + ":" + other.getPort() + "/api/token";
+            tokenHandler = request -> new MockResponse().setResponseCode(302).setHeader("Location", target);
+            writeCookie(COOKIE);
+            SpotifyLogin login = login();
+
+            try(HttpInterface http = httpManager.getInterface())
+            {
+                login.accessToken(http);
+            }
+
+            assertEquals(List.of("sp_dc=" + COOKIE), tokenRequests.get(0).getHeaders().values("Cookie"));
+            assertEquals(1, redirected.size(), "the redirect was followed");
+            assertNull(redirected.get(0).getHeader("Cookie"), "no cookie at the other host");
+        }
+        finally
+        {
+            other.shutdown();
+        }
     }
 
     @Test
@@ -769,6 +998,35 @@ class SpotifyLoginTest
             for(IThrowableProxy t = event.getThrowableProxy(); t != null; t = t.getCause())
                 assertSecretFree(t.getMessage());
         }
+    }
+
+    @FunctionalInterface
+    private interface ThrowingRunnable
+    {
+        void run() throws Exception;
+    }
+
+    /**
+     * @return every event {@link SpotifyLogin} logged at DEBUG or above while {@code action} ran
+     */
+    private static List<ILoggingEvent> captureLogs(ThrowingRunnable action) throws Exception
+    {
+        ch.qos.logback.classic.Logger logger = (ch.qos.logback.classic.Logger) LoggerFactory.getLogger(SpotifyLogin.class);
+        ListAppender<ILoggingEvent> appender = new ListAppender<>();
+        appender.start();
+        Level previous = logger.getLevel();
+        logger.setLevel(Level.DEBUG);
+        logger.addAppender(appender);
+        try
+        {
+            action.run();
+        }
+        finally
+        {
+            logger.detachAppender(appender);
+            logger.setLevel(previous);
+        }
+        return List.copyOf(appender.list);
     }
 
     private static void assertSecretFree(String text)

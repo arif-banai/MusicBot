@@ -25,6 +25,7 @@ import org.apache.http.client.CookieStore;
 import org.apache.http.client.methods.HttpGet;
 import org.apache.http.client.protocol.HttpClientContext;
 import org.apache.http.impl.client.BasicCookieStore;
+import org.apache.http.impl.cookie.BasicClientCookie;
 import org.jetbrains.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -67,18 +68,25 @@ import java.util.regex.Pattern;
  *     <li>{@link State#COOKIE_REJECTED}: Spotify did not accept the cookie, or the file does
  *         not hold a usable cookie value. The same cookie is not sent again; a new one
  *         (through {@link #tryCookie} or by editing the file) is.</li>
- *     <li>{@link State#SECRET_OUTDATED}: Spotify refused the TOTP code; the values need an
- *         update, not the cookie. Entering this state asks the values provider for an early
- *         refresh, and the exchange is tried again once newer values bring a new secret.</li>
+ *     <li>{@link State#SECRET_OUTDATED}: Spotify said the TOTP secret's version has expired
+ *         ({@code totpVerExpired: "error"}); the values need an update, not the cookie.
+ *         Entering this state asks the values provider for an early refresh, and the exchange
+ *         is tried again once the current values bring a different secret.</li>
  * </ul>
  *
  * <p>A transient failure (Spotify unreachable, rate limiting, a 5xx or an unreadable answer)
- * leaves the state alone; {@link #accessToken} then returns empty and the next call tries
- * again.
+ * leaves the state alone. {@link #accessToken} then returns the cached token if it has not
+ * actually expired yet, otherwise empty, and does not ask Spotify again for 30 seconds.
+ *
+ * <p>A bare HTTP 400 (a refused TOTP code without {@code totpVerExpired: "error"}) is tried
+ * once more in the next 30-second TOTP window, with a fresh server time. If that is refused
+ * too, the local clock may be wrong or the secret's bytes may have changed: it is logged, the
+ * values provider is asked for an early refresh, and from then on it is treated as transient.
  *
  * <p>One instance is shared by every guild. Exchanges run one at a time; the cached token is
  * read without locking. The cookie, the token and the token endpoint's bodies are never logged
- * or put in exception messages.
+ * or put in exception messages. The cookie is sent only to the token endpoint's host: it goes
+ * in a per-request cookie store scoped to that host, so a redirect elsewhere does not carry it.
  *
  * @author Arif Banai (arif-banai)
  */
@@ -99,6 +107,9 @@ public final class SpotifyLogin implements SpotifyTokenSource
     /** Exchange for a new token this long before the old one expires. */
     private static final long TOKEN_REFRESH_MARGIN_MS = 60L * 1000;
 
+    /** After a transient exchange failure, do not ask Spotify again for this long. */
+    private static final long TRANSIENT_RETRY_MS = 30L * 1000;
+
     /** Used when the token response does not say when the token expires. */
     private static final long DEFAULT_TOKEN_LIFETIME_MS = 30L * 60 * 1000;
 
@@ -112,7 +123,8 @@ public final class SpotifyLogin implements SpotifyTokenSource
      */
     private static final Pattern COOKIE_VALUE = Pattern.compile("[\\x21-\\x7E&&[^;,\"\\\\]]+");
 
-    private static final String COOKIE_NAME_PREFIX = "sp_dc=";
+    private static final String COOKIE_NAME = "sp_dc";
+    private static final String COOKIE_NAME_PREFIX = COOKIE_NAME + "=";
 
     private static final Logger LOGGER = LoggerFactory.getLogger(SpotifyLogin.class);
     private static final ObjectMapper MAPPER = new ObjectMapper();
@@ -133,8 +145,15 @@ public final class SpotifyLogin implements SpotifyTokenSource
     @Nullable
     private String rejectedCookie;
 
-    /** The TOTP version that put the login in {@link State#SECRET_OUTDATED}; guarded by {@link #exchangeLock}. */
-    private int outdatedTotpVersion;
+    /** The TOTP secret that put the login in {@link State#SECRET_OUTDATED}; guarded by {@link #exchangeLock}. */
+    @Nullable
+    private TotpSecret outdatedSecret;
+
+    /** No exchange from {@link #accessToken} before this time (Unix ms); guarded by {@link #exchangeLock}. */
+    private long retryAfterMs;
+
+    /** Bare HTTP 400s in a row; guarded by {@link #exchangeLock}. */
+    private int refusedCodes;
 
     /**
      * A login against the real {@code open.spotify.com}, using the system clock.
@@ -191,6 +210,16 @@ public final class SpotifyLogin implements SpotifyTokenSource
     }
 
     /**
+     * @return {@code true} in {@link State#COOKIE_REJECTED} and {@link State#SECRET_OUTDATED}
+     */
+    @Override
+    public boolean isRejected()
+    {
+        State current = state;
+        return current == State.COOKIE_REJECTED || current == State.SECRET_OUTDATED;
+    }
+
+    /**
      * @param onChange called with the new state each time the state changes, on the thread
      *        that changed it and outside any lock; should return quickly. {@code null} for none.
      */
@@ -204,7 +233,8 @@ public final class SpotifyLogin implements SpotifyTokenSource
      * or it expires within 60 seconds.
      *
      * @return the token, or empty if login is off, there is no cookie, the cookie or secret
-     *         was rejected (now or earlier), or Spotify could not be reached
+     *         was rejected (now or earlier), or Spotify could not be reached and there is no
+     *         unexpired cached token to fall back on
      */
     @Override
     public Optional<String> accessToken(HttpInterface http)
@@ -216,26 +246,34 @@ public final class SpotifyLogin implements SpotifyTokenSource
         if(cached != null && clockMs.getAsLong() < cached.refreshAt())
             return Optional.of(cached.value());
 
-        State entered;
+        State entered = null;
+        boolean refreshValues = false;
         Optional<String> result;
         synchronized(exchangeLock)
         {
+            long now = clockMs.getAsLong();
             cached = token;
-            if(cached != null && clockMs.getAsLong() < cached.refreshAt())
+            if(cached != null && now < cached.refreshAt())
                 return Optional.of(cached.value());
-            token = null;
+
+            // Until a refresh succeeds, a token that has not actually expired is still usable.
+            Optional<String> stillValid = cached != null && now < cached.expiresAt()
+                    ? Optional.of(cached.value()) : Optional.empty();
+            if(now < retryAfterMs)
+                return stillValid;
 
             String cookie = readCookieFile();
             TotpSecret secret = values.current().latestTotp();
             if(cookie == null)
             {
+                token = null;
                 entered = setState(State.NO_COOKIE);
                 result = Optional.empty();
             }
             else if(state == State.COOKIE_REJECTED && cookie.equals(rejectedCookie)
-                    || state == State.SECRET_OUTDATED && secret.version() == outdatedTotpVersion)
+                    || state == State.SECRET_OUTDATED && secret.equals(outdatedSecret))
             {
-                // Already refused; wait for a new cookie or new values.
+                // Already refused; wait for a new cookie or different values.
                 return Optional.empty();
             }
             else
@@ -243,19 +281,58 @@ public final class SpotifyLogin implements SpotifyTokenSource
                 try
                 {
                     Exchange exchange = exchange(http, cookie, secret);
+                    retryAfterMs = 0;
+                    refusedCodes = 0;
                     entered = record(exchange, cookie, secret);
                     result = exchange.token() == null ? Optional.empty() : Optional.of(exchange.token().value());
                 }
+                catch(RefusedCodeException e)
+                {
+                    refreshValues = refusedCode(now, secret);
+                    result = stillValid;
+                }
                 catch(SpotifyException e)
                 {
-                    LOGGER.warn("Could not log in to Spotify right now: {}", e.getMessage());
-                    return Optional.empty();
+                    retryAfterMs = now + TRANSIENT_RETRY_MS;
+                    LOGGER.warn("Could not log in to Spotify right now (trying again in 30 seconds): {}", e.getMessage());
+                    result = stillValid;
                 }
             }
         }
 
+        if(refreshValues)
+            values.requestRefresh();
         announce(entered);
         return result;
+    }
+
+    /**
+     * Handles a bare HTTP 400: the first one waits for the next TOTP window and tries once
+     * more; after that it is transient. Must hold {@link #exchangeLock}.
+     *
+     * @return {@code true} if the values provider should be asked for an early refresh
+     */
+    private boolean refusedCode(long now, TotpSecret secret)
+    {
+        refusedCodes++;
+        if(refusedCodes == 1)
+        {
+            long windowMs = TOTP_PERIOD_SECONDS * 1000L;
+            retryAfterMs = (Math.floorDiv(now, windowMs) + 1) * windowMs;
+            LOGGER.info("Spotify refused the login code; trying once more in the next 30-second window");
+            return false;
+        }
+
+        retryAfterMs = now + TRANSIENT_RETRY_MS;
+        if(refusedCodes > 2)
+        {
+            LOGGER.debug("Spotify refused the login code again ({} in a row)", refusedCodes);
+            return false;
+        }
+        LOGGER.warn("Spotify refused the login code twice in a row. Check that this computer's clock is right; "
+                + "otherwise the TOTP secret (version {}) may need an update (update the bot, or turn on "
+                + "playback.spotify.autoUpdate). Trying again every 30 seconds.", secret.version());
+        return true;
     }
 
     /**
@@ -285,7 +362,9 @@ public final class SpotifyLogin implements SpotifyTokenSource
      *         if the TOTP secret needs an update (the cookie may be fine); {@link State#OFF} if
      *         login is disabled
      * @throws SpotifyException if Spotify could not be reached or answered unexpectedly
-     *         ({@link Kind#NETWORK}, {@link Kind#RATE_LIMITED}, {@link Kind#CHANGED})
+     *         ({@link Kind#NETWORK}, {@link Kind#RATE_LIMITED}, {@link Kind#CHANGED}); a refused
+     *         TOTP code (bare HTTP 400) is {@link Kind#CHANGED} too, with a message that
+     *         mentions the clock. It is not retried here, so the owner is not kept waiting.
      * @throws IOException if the cookie worked but could not be saved
      */
     public State tryCookie(HttpInterface http, String spDc) throws IOException
@@ -299,25 +378,32 @@ public final class SpotifyLogin implements SpotifyTokenSource
         {
             TotpSecret secret = values.current().latestTotp();
             Exchange exchange = exchange(http, cookie, secret);
-            if(exchange.state() != State.OK)
+            if(exchange.state() == State.COOKIE_REJECTED)
             {
-                if(exchange.state() == State.SECRET_OUTDATED)
-                {
-                    logSecretOutdated(secret);
-                    values.requestRefresh();
-                }
-                else
-                {
-                    LOGGER.info("Spotify did not accept the cookie offered for login; nothing was saved");
-                }
-                return exchange.state();
+                LOGGER.info("Spotify did not accept the cookie offered for login; nothing was saved");
+                return State.COOKIE_REJECTED;
             }
-
-            writeCookieFile(cookie);
-            LOGGER.info("Saved the new Spotify login cookie to {}", cookieFile);
-            entered = record(exchange, cookie, secret);
+            if(exchange.state() == State.SECRET_OUTDATED)
+            {
+                logSecretOutdated(secret);
+                entered = State.SECRET_OUTDATED;
+            }
+            else
+            {
+                writeCookieFile(cookie);
+                LOGGER.info("Saved the new Spotify login cookie to {}", cookieFile);
+                retryAfterMs = 0;
+                refusedCodes = 0;
+                entered = record(exchange, cookie, secret);
+            }
         }
 
+        if(entered == State.SECRET_OUTDATED)
+        {
+            // The saved login is untouched, so there is no state change to announce.
+            values.requestRefresh();
+            return State.SECRET_OUTDATED;
+        }
         announce(entered);
         return State.OK;
     }
@@ -339,8 +425,16 @@ public final class SpotifyLogin implements SpotifyTokenSource
                 token = exchange.token();
                 rejectedCookie = null;
             }
-            case COOKIE_REJECTED -> rejectedCookie = cookie;
-            case SECRET_OUTDATED -> outdatedTotpVersion = secret.version();
+            case COOKIE_REJECTED ->
+            {
+                token = null;
+                rejectedCookie = cookie;
+            }
+            case SECRET_OUTDATED ->
+            {
+                token = null;
+                outdatedSecret = secret;
+            }
             default -> throw new IllegalStateException("not an exchange result: " + exchange.state());
         }
 
@@ -400,8 +494,8 @@ public final class SpotifyLogin implements SpotifyTokenSource
 
     private static void logSecretOutdated(TotpSecret secret)
     {
-        LOGGER.warn("Spotify login failed: the TOTP secret (version {}) is outdated. The Spotify values need an "
-                + "update (update the bot, or turn on playback.spotify.autoUpdate); the cookie is not the problem.",
+        LOGGER.warn("Spotify login failed: Spotify says the TOTP secret (version {}) has expired. The Spotify values "
+                + "need an update (update the bot, or turn on playback.spotify.autoUpdate); the cookie is not the problem.",
                 secret.version());
     }
 
@@ -419,8 +513,23 @@ public final class SpotifyLogin implements SpotifyTokenSource
     }
 
     /**
+     * A bare HTTP 400 from the token endpoint: Spotify refused the TOTP code without saying the
+     * secret's version has expired. A clock that is off, or a secret whose bytes changed, both
+     * look like this.
+     */
+    private static final class RefusedCodeException extends SpotifyException
+    {
+        RefusedCodeException()
+        {
+            super(Kind.CHANGED, "Spotify refused the login code; this computer's clock may be wrong, "
+                    + "or the Spotify values may need an update");
+        }
+    }
+
+    /**
      * Exchanges {@code cookie} for a token. Classifies, in order: a malformed cookie (no
-     * request), 429, 401 (cookie), 400 (bad TOTP code), any other non-200 (transient, a 403
+     * request), 429, 401 (cookie), 400 with {@code totpVerExpired:"error"} (secret outdated),
+     * any other 400 ({@link RefusedCodeException}), any other non-200 (transient, a 403
      * included: it may be an IP block rather than the cookie), {@code totpVerExpired:"error"},
      * then {@code isAnonymous}.
      *
@@ -437,17 +546,21 @@ public final class SpotifyLogin implements SpotifyTokenSource
         HttpGet request = new HttpGet(openBase + "/api/token?reason=init&productType=web-player"
                 + "&totp=" + localCode + "&totpServer=" + serverCode + "&totpVer=" + secret.version());
         SpotifyApiClient.applyBrowserHeaders(request);
-        request.setHeader("Cookie", COOKIE_NAME_PREFIX + cookie);
 
         LOGGER.debug("Exchanging the Spotify login cookie for a token (TOTP version {})", secret.version());
-        SpotifyApiClient.Response response = executeWithoutSharedCookies(http, request, "a login token");
+        SpotifyApiClient.Response response = executeWithoutSharedCookies(http, request, "a login token", cookie);
         int status = response.status();
         if(status == 429)
             throw SpotifyApiClient.rateLimited();
         if(status == 401)
             return Exchange.rejected(State.COOKIE_REJECTED);
         if(status == 400)
-            return Exchange.rejected(State.SECRET_OUTDATED);
+        {
+            JsonNode error = readJson(response.body());
+            if(error != null && "error".equals(error.path("totpVerExpired").asText()))
+                return Exchange.rejected(State.SECRET_OUTDATED);
+            throw new RefusedCodeException();
+        }
         if(status != 200)
             throw SpotifyApiClient.network(status, "a login token");
 
@@ -467,7 +580,7 @@ public final class SpotifyLogin implements SpotifyTokenSource
         long expiry = root.path("accessTokenExpirationTimestampMs").asLong(0);
         if(expiry <= 0)
             expiry = clockMs.getAsLong() + DEFAULT_TOKEN_LIFETIME_MS;
-        return new Exchange(State.OK, new CachedToken(accessToken, expiry - TOKEN_REFRESH_MARGIN_MS));
+        return new Exchange(State.OK, new CachedToken(accessToken, expiry - TOKEN_REFRESH_MARGIN_MS, expiry));
     }
 
     /**
@@ -480,7 +593,7 @@ public final class SpotifyLogin implements SpotifyTokenSource
         SpotifyApiClient.applyBrowserHeaders(request);
         try
         {
-            SpotifyApiClient.Response response = executeWithoutSharedCookies(http, request, "the server time");
+            SpotifyApiClient.Response response = executeWithoutSharedCookies(http, request, "the server time", null);
             JsonNode root = response.status() == 200 ? readJson(response.body()) : null;
             long time = root == null ? 0 : root.path("serverTime").asLong(0);
             return time > 0 ? Optional.of(time) : Optional.empty();
@@ -498,13 +611,27 @@ public final class SpotifyLogin implements SpotifyTokenSource
      * would be sent next to {@code sp_dc}, and cookies Spotify sets in reply to a logged-in
      * request would be kept and sent with unrelated requests. The context's own store is put
      * back afterwards; the request config (timeouts, proxy) is left alone.
+     *
+     * @param spDc if not {@code null}, put in the throwaway store as a host-only cookie for the
+     *        request's host, rather than as a raw header, so a redirect to another host does
+     *        not carry it
      */
-    private static SpotifyApiClient.Response executeWithoutSharedCookies(HttpInterface http, HttpGet request, String what)
+    private static SpotifyApiClient.Response executeWithoutSharedCookies(HttpInterface http, HttpGet request, String what,
+                                                                         @Nullable String spDc)
             throws SpotifyException
     {
+        BasicCookieStore store = new BasicCookieStore();
+        if(spDc != null)
+        {
+            BasicClientCookie cookie = new BasicClientCookie(COOKIE_NAME, spDc);
+            cookie.setDomain(request.getURI().getHost());
+            cookie.setPath("/");
+            store.addCookie(cookie);
+        }
+
         HttpClientContext context = http.getContext();
         CookieStore previous = context.getCookieStore();
-        context.setCookieStore(new BasicCookieStore());
+        context.setCookieStore(store);
         try
         {
             return SpotifyApiClient.execute(http, request, what);
@@ -629,12 +756,17 @@ public final class SpotifyLogin implements SpotifyTokenSource
         }
     }
 
-    private record CachedToken(String value, long refreshAt)
+    /**
+     * @param refreshAt when to start exchanging for a new token (Unix ms)
+     * @param expiresAt when the token stops working (Unix ms); it is still used until then if a
+     *        refresh fails transiently
+     */
+    private record CachedToken(String value, long refreshAt, long expiresAt)
     {
         @Override
         public String toString()
         {
-            return "CachedToken[refreshAt=" + refreshAt + "]";
+            return "CachedToken[refreshAt=" + refreshAt + ", expiresAt=" + expiresAt + "]";
         }
     }
 }

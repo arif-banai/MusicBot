@@ -53,9 +53,10 @@ import java.util.function.LongSupplier;
  *     <li>A 401 drops the token and retries once with a fresh one. A second 401 is
  *         {@link Kind#CHANGED} and asks the values provider for an early refresh.</li>
  *     <li>For the login token, "drops" means {@link SpotifyTokenSource#invalidate(String)}.
- *         If the login then has no token to give (its cookie was rejected, or its TOTP secret
- *         is outdated), the request is {@link Kind#LOGIN_REJECTED}; the login itself asks for
- *         new values when the secret is the problem, so the client does not.</li>
+ *         If the login then has no token to give, the request is {@link Kind#LOGIN_REJECTED}
+ *         when {@link SpotifyTokenSource#isRejected()} (cookie rejected, secret outdated; the
+ *         login itself asks for new values when the secret is the problem, so the client does
+ *         not), otherwise {@link Kind#NETWORK}.</li>
  *     <li>A 429 is {@link Kind#RATE_LIMITED}.</li>
  *     <li>A rotated hash (or any other {@link Kind#CHANGED} error body) also asks the values
  *         provider for an early refresh.</li>
@@ -147,11 +148,16 @@ public class SpotifyApiClient
             if(operationAfterRejection == null)
                 throw loginRequired();
 
-            // The login dropped the refused token and could not get a new one: its cookie was
-            // rejected or its secret is outdated. The login logs which and, for an outdated
-            // secret, asks for new values itself.
-            LOGGER.warn("Spotify refused the login token for {} and the login could not get a new one", operationAfterRejection);
-            throw new SpotifyException(Kind.LOGIN_REJECTED, "Spotify no longer accepts the saved login");
+            // The login dropped the refused token and could not get a new one. If Spotify refused
+            // the login itself (cookie rejected, secret outdated), the login has logged which and,
+            // for an outdated secret, asked for new values. Otherwise it could not reach Spotify.
+            if(login != null && login.isRejected())
+            {
+                LOGGER.warn("Spotify refused the login token for {}, and then the login itself", operationAfterRejection);
+                throw new SpotifyException(Kind.LOGIN_REJECTED, "Spotify no longer accepts the saved login");
+            }
+            LOGGER.warn("Spotify refused the login token for {}, and a new one could not be fetched right now", operationAfterRejection);
+            throw new SpotifyException(Kind.NETWORK, "Couldn't reach Spotify's login right now");
         }
 
         @Override
