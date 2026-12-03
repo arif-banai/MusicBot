@@ -268,6 +268,56 @@ class SpotifyLoginTest
     }
 
     @Test
+    @DisplayName("cookies Spotify sets on other responses are not sent with the exchange")
+    void ignoresSpotifySetCookies() throws Exception
+    {
+        server.setDispatcher(new Dispatcher()
+        {
+            @Override
+            public MockResponse dispatch(RecordedRequest request)
+            {
+                if(request.getPath().startsWith("/api/server-time"))
+                    return json("server-time.json").addHeader("Set-Cookie", "sp_t=TRACKER; Path=/");
+                if(request.getPath().startsWith("/api/token"))
+                {
+                    tokenRequests.add(request);
+                    return json("token-response.json").addHeader("Set-Cookie", "sp_landing=LANDING; Path=/");
+                }
+                return new MockResponse().setResponseCode(404);
+            }
+        });
+        writeCookie(COOKIE);
+        SpotifyLogin login = login();
+
+        try(HttpInterface http = httpManager.getInterface())
+        {
+            login.accessToken(http);
+            login.invalidate(TOKEN);
+            login.accessToken(http);
+        }
+
+        assertEquals(2, tokenRequests.size());
+        for(RecordedRequest request : tokenRequests)
+            assertEquals(List.of("sp_dc=" + COOKIE), request.getHeaders().values("Cookie"));
+    }
+
+    @Test
+    @DisplayName("a 403 is not blamed on the cookie")
+    void forbiddenIsTransient() throws Exception
+    {
+        tokenHandler = request -> new MockResponse().setResponseCode(403);
+        writeCookie(COOKIE);
+        SpotifyLogin login = login();
+
+        try(HttpInterface http = httpManager.getInterface())
+        {
+            assertEquals(Optional.empty(), login.accessToken(http));
+        }
+
+        assertEquals(State.OK, login.state());
+    }
+
+    @Test
     @DisplayName("a cached token is reused without another request")
     void tokenCached() throws Exception
     {

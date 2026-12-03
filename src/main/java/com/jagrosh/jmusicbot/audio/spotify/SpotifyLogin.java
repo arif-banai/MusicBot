@@ -21,7 +21,10 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.jagrosh.jmusicbot.audio.spotify.SpotifyException.Kind;
 import com.jagrosh.jmusicbot.audio.spotify.SpotifyWebValues.TotpSecret;
 import com.sedmelluq.discord.lavaplayer.tools.io.HttpInterface;
+import org.apache.http.client.CookieStore;
 import org.apache.http.client.methods.HttpGet;
+import org.apache.http.client.protocol.HttpClientContext;
+import org.apache.http.impl.client.BasicCookieStore;
 import org.jetbrains.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -417,7 +420,8 @@ public final class SpotifyLogin implements SpotifyTokenSource
 
     /**
      * Exchanges {@code cookie} for a token. Classifies, in order: a malformed cookie (no
-     * request), 429, 401/403, 400 (bad TOTP code), other non-200, {@code totpVerExpired:"error"},
+     * request), 429, 401 (cookie), 400 (bad TOTP code), any other non-200 (transient, a 403
+     * included: it may be an IP block rather than the cookie), {@code totpVerExpired:"error"},
      * then {@code isAnonymous}.
      *
      * @throws SpotifyException for transient or unrecognised answers, which say nothing about
@@ -436,11 +440,11 @@ public final class SpotifyLogin implements SpotifyTokenSource
         request.setHeader("Cookie", COOKIE_NAME_PREFIX + cookie);
 
         LOGGER.debug("Exchanging the Spotify login cookie for a token (TOTP version {})", secret.version());
-        SpotifyApiClient.Response response = SpotifyApiClient.execute(http, request, "a login token");
+        SpotifyApiClient.Response response = executeWithoutSharedCookies(http, request, "a login token");
         int status = response.status();
         if(status == 429)
             throw SpotifyApiClient.rateLimited();
-        if(status == 401 || status == 403)
+        if(status == 401)
             return Exchange.rejected(State.COOKIE_REJECTED);
         if(status == 400)
             return Exchange.rejected(State.SECRET_OUTDATED);
@@ -476,7 +480,7 @@ public final class SpotifyLogin implements SpotifyTokenSource
         SpotifyApiClient.applyBrowserHeaders(request);
         try
         {
-            SpotifyApiClient.Response response = SpotifyApiClient.execute(http, request, "the server time");
+            SpotifyApiClient.Response response = executeWithoutSharedCookies(http, request, "the server time");
             JsonNode root = response.status() == 200 ? readJson(response.body()) : null;
             long time = root == null ? 0 : root.path("serverTime").asLong(0);
             return time > 0 ? Optional.of(time) : Optional.empty();
@@ -485,6 +489,29 @@ public final class SpotifyLogin implements SpotifyTokenSource
         {
             LOGGER.debug("Could not read Spotify's server time: {}", e.getMessage());
             return Optional.empty();
+        }
+    }
+
+    /**
+     * Runs a login request with a throwaway cookie store. lavaplayer shares one cookie store
+     * between its HTTP clients, so otherwise cookies Spotify set earlier (e.g. {@code sp_t})
+     * would be sent next to {@code sp_dc}, and cookies Spotify sets in reply to a logged-in
+     * request would be kept and sent with unrelated requests. The context's own store is put
+     * back afterwards; the request config (timeouts, proxy) is left alone.
+     */
+    private static SpotifyApiClient.Response executeWithoutSharedCookies(HttpInterface http, HttpGet request, String what)
+            throws SpotifyException
+    {
+        HttpClientContext context = http.getContext();
+        CookieStore previous = context.getCookieStore();
+        context.setCookieStore(new BasicCookieStore());
+        try
+        {
+            return SpotifyApiClient.execute(http, request, what);
+        }
+        finally
+        {
+            context.setCookieStore(previous);
         }
     }
 
