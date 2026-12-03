@@ -38,3 +38,7 @@ Thumbs.db
 .superpowers/
 /website/**/__pycache__/
 /website/.pytest_cache/
+
+# Spotify values and fixtures (tracked despite *.json above)
+!src/main/resources/spotify/*.json
+!src/test/resources/spotify/*.json
