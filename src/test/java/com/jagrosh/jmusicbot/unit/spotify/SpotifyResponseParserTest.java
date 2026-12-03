@@ -153,6 +153,16 @@ class SpotifyResponseParserTest
     }
 
     @Test
+    @DisplayName("reads the anonymous token's expiry from the embed page, or 0 when absent")
+    void parsesAnonymousTokenExpiry() throws Exception
+    {
+        assertEquals(1796265087949L, SpotifyResponseParser.anonymousTokenExpiry(fixtureText("embed-track.html")));
+        assertEquals(0L, SpotifyResponseParser.anonymousTokenExpiry("<html>no data</html>"));
+        assertEquals(0L, SpotifyResponseParser.anonymousTokenExpiry(
+                "<script id=\"__NEXT_DATA__\" type=\"application/json\">{\"props\":{}}</script>"));
+    }
+
+    @Test
     @DisplayName("throwIfError maps a rotated persisted-query hash to CHANGED")
     void throwIfErrorMapsPersistedQueryNotFound() throws Exception
     {

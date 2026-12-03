@@ -83,6 +83,31 @@ public final class SpotifyResponseParser
     }
 
     /**
+     * Reads when the embed page's anonymous token expires.
+     *
+     * @param embedHtml the embed page's raw HTML
+     * @return the expiry as Unix milliseconds, or {@code 0} if the page does not say; callers
+     *         then pick their own lifetime
+     */
+    public static long anonymousTokenExpiry(String embedHtml)
+    {
+        Matcher matcher = NEXT_DATA.matcher(embedHtml);
+        if(!matcher.find())
+            return 0L;
+
+        try
+        {
+            JsonNode expiry = MAPPER.readTree(matcher.group(1)).path("props").path("pageProps").path("state")
+                    .path("settings").path("session").path("accessTokenExpirationTimestampMs");
+            return expiry.isNumber() ? expiry.asLong() : 0L;
+        }
+        catch(JsonProcessingException e)
+        {
+            return 0L;
+        }
+    }
+
+    /**
      * Parses a {@code getTrack} response.
      *
      * <p>Returned even when {@code playability.playable} is {@code false}: the caller asked
