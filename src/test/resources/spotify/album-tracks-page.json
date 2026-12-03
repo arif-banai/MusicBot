@@ -1,0 +1,261 @@
+{
+  "data": {
+    "albumUnion": {
+      "__typename": "Album",
+      "playability": {
+        "playable": true
+      },
+      "tracksV2": {
+        "items": [
+          {
+            "track": {
+              "artists": {
+                "items": [
+                  {
+                    "profile": {
+                      "name": "Rick Astley"
+                    },
+                    "uri": "spotify:artist:0gxyHStUsqpMadRV0Di1Qt"
+                  },
+                  {
+                    "profile": {
+                      "name": "Pete Hammond"
+                    },
+                    "uri": "spotify:artist:0LYfg5xv5IpmpOTEn2B0Ql"
+                  }
+                ]
+              },
+              "associationsV3": {
+                "audioAssociations": {
+                  "totalCount": 0
+                },
+                "videoAssociations": {
+                  "totalCount": 0
+                }
+              },
+              "contentRating": {
+                "label": "NONE"
+              },
+              "discNumber": 1,
+              "duration": {
+                "totalMilliseconds": 425786
+              },
+              "mediaType": "AUDIO",
+              "name": "Together Forever - Lover's Leap Extended Mix",
+              "playability": {
+                "playable": true
+              },
+              "playcount": "616668",
+              "relinkingInformation": null,
+              "saved": false,
+              "trackNumber": 31,
+              "uri": "spotify:track:1UvMGZGBVZdZgP5bylcXuR"
+            },
+            "uid": "181bd674bf5bc7d4249e"
+          },
+          {
+            "track": {
+              "artists": {
+                "items": [
+                  {
+                    "profile": {
+                      "name": "Rick Astley"
+                    },
+                    "uri": "spotify:artist:0gxyHStUsqpMadRV0Di1Qt"
+                  }
+                ]
+              },
+              "associationsV3": {
+                "audioAssociations": {
+                  "totalCount": 0
+                },
+                "videoAssociations": {
+                  "totalCount": 0
+                }
+              },
+              "contentRating": {
+                "label": "NONE"
+              },
+              "discNumber": 1,
+              "duration": {
+                "totalMilliseconds": 469333
+              },
+              "mediaType": "AUDIO",
+              "name": "It Would Take a Strong Strong Man - Matt's Jazzy Guitar Mix",
+              "playability": {
+                "playable": true
+              },
+              "playcount": "79151",
+              "relinkingInformation": null,
+              "saved": false,
+              "trackNumber": 32,
+              "uri": "spotify:track:1SRRW7AJ2GQ0dh7XFSbgb1"
+            },
+            "uid": "2b116317496adb4672ca"
+          },
+          {
+            "track": {
+              "artists": {
+                "items": [
+                  {
+                    "profile": {
+                      "name": "Rick Astley"
+                    },
+                    "uri": "spotify:artist:0gxyHStUsqpMadRV0Di1Qt"
+                  }
+                ]
+              },
+              "associationsV3": {
+                "audioAssociations": {
+                  "totalCount": 0
+                },
+                "videoAssociations": {
+                  "totalCount": 0
+                }
+              },
+              "contentRating": {
+                "label": "NONE"
+              },
+              "discNumber": 1,
+              "duration": {
+                "totalMilliseconds": 296880
+              },
+              "mediaType": "AUDIO",
+              "name": "My Arms Keep Missing You - Dub",
+              "playability": {
+                "playable": true
+              },
+              "playcount": "20773",
+              "relinkingInformation": null,
+              "saved": false,
+              "trackNumber": 33,
+              "uri": "spotify:track:0Evp2mIc1AKKLHwtaYa85t"
+            },
+            "uid": "808df02990a1ce8d2c0a"
+          },
+          {
+            "track": {
+              "artists": {
+                "items": [
+                  {
+                    "profile": {
+                      "name": "Rick Astley"
+                    },
+                    "uri": "spotify:artist:0gxyHStUsqpMadRV0Di1Qt"
+                  }
+                ]
+              },
+              "associationsV3": {
+                "audioAssociations": {
+                  "totalCount": 0
+                },
+                "videoAssociations": {
+                  "totalCount": 0
+                }
+              },
+              "contentRating": {
+                "label": "NONE"
+              },
+              "discNumber": 1,
+              "duration": {
+                "totalMilliseconds": 378853
+              },
+              "mediaType": "AUDIO",
+              "name": "Never Gonna Give You Up - Instrumental",
+              "playability": {
+                "playable": true
+              },
+              "playcount": "117957",
+              "relinkingInformation": null,
+              "saved": false,
+              "trackNumber": 34,
+              "uri": "spotify:track:2XoYH6OudHoyQUKTlSNq2P"
+            },
+            "uid": "ae46de577a2d66df7880"
+          },
+          {
+            "track": {
+              "artists": {
+                "items": [
+                  {
+                    "profile": {
+                      "name": "Rick Astley"
+                    },
+                    "uri": "spotify:artist:0gxyHStUsqpMadRV0Di1Qt"
+                  }
+                ]
+              },
+              "associationsV3": {
+                "audioAssociations": {
+                  "totalCount": 0
+                },
+                "videoAssociations": {
+                  "totalCount": 0
+                }
+              },
+              "contentRating": {
+                "label": "NONE"
+              },
+              "discNumber": 1,
+              "duration": {
+                "totalMilliseconds": 212186
+              },
+              "mediaType": "AUDIO",
+              "name": "It Would Take a Strong Strong Man - Instrumental",
+              "playability": {
+                "playable": true
+              },
+              "playcount": "16965",
+              "relinkingInformation": null,
+              "saved": false,
+              "trackNumber": 35,
+              "uri": "spotify:track:6nelpaDJtVX6qaZdQS0prC"
+            },
+            "uid": "1a5728060b8b7b198642"
+          },
+          {
+            "track": {
+              "artists": {
+                "items": [
+                  {
+                    "profile": {
+                      "name": "Rick Astley"
+                    },
+                    "uri": "spotify:artist:0gxyHStUsqpMadRV0Di1Qt"
+                  }
+                ]
+              },
+              "associationsV3": {
+                "audioAssociations": {
+                  "totalCount": 0
+                },
+                "videoAssociations": {
+                  "totalCount": 0
+                }
+              },
+              "contentRating": {
+                "label": "NONE"
+              },
+              "discNumber": 1,
+              "duration": {
+                "totalMilliseconds": 232120
+              },
+              "mediaType": "AUDIO",
+              "name": "Whenever You Need Somebody - Instrumental",
+              "playability": {
+                "playable": true
+              },
+              "playcount": "23059",
+              "relinkingInformation": null,
+              "saved": false,
+              "trackNumber": 36,
+              "uri": "spotify:track:58Wh0SBvNNcF5U5h5Wn33W"
+            },
+            "uid": "d04a21a7f40f10a31f81"
+          }
+        ],
+        "totalCount": 36
+      }
+    }
+  }
+}

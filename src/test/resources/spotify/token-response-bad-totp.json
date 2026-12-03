@@ -1,0 +1,10 @@
+{
+  "error": {
+    "code": 400,
+    "message": "Unauthorized request",
+    "extra": {
+      "_notes": "(trimmed)"
+    },
+    "trace": "(trimmed)"
+  }
+}
