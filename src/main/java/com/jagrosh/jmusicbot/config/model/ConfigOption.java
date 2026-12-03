@@ -58,7 +58,11 @@ public enum ConfigOption {
     USE_EVAL("dangerous.eval", ConfigType.BOOLEAN, false, "Whether to enable eval command (DANGEROUS)"),
     USE_YOUTUBE_OAUTH("playback.youtube.useOAuth", ConfigType.BOOLEAN, false, "Whether to use YouTube OAuth2 for playback"),
     BILIBILI_BROWSER_COOKIE("playback.bilibili.browserCookie", ConfigType.BOOLEAN, false, "Whether to send Bilibili's anonymous browser id cookie with API requests"),
-    
+    SPOTIFY_ENABLED("playback.spotify.enabled", ConfigType.BOOLEAN, false, "Whether to play Spotify track, album and playlist links"),
+    SPOTIFY_LOGIN("playback.spotify.login", ConfigType.BOOLEAN, false, "Whether to log into a Spotify account for private playlists and Liked Songs"),
+    SPOTIFY_ASK_WHEN_UNSURE("playback.spotify.askWhenUnsure", ConfigType.BOOLEAN, false, "Whether to show a menu when the bot isn't sure which YouTube video is the right song"),
+    SPOTIFY_AUTO_UPDATE("playback.spotify.autoUpdate", ConfigType.BOOLEAN, false, "Whether to download updated Spotify settings from the MusicBot GitHub repo once a day"),
+
     // Numeric options
     MAX_SECONDS("playback.maxTrackSeconds", ConfigType.LONG, false, "Maximum track length in seconds (0 = no limit)"),
     MAX_YT_PLAYLIST_PAGES("playback.maxYouTubePlaylistPages", ConfigType.INT, false, "Maximum YouTube playlist pages to load"),
@@ -67,7 +71,8 @@ public enum ConfigOption {
     SKIP_RATIO("playback.skipRatio", ConfigType.DOUBLE, false, "Ratio of users needed to vote skip"),
     CLEAR_CHANNEL_DELETE_LIMIT("commands.clearChannel.deleteLimit", ConfigType.INT, false, "Max messages deleted by clearchannel (0 = unlimited)"),
     CLEAR_CHANNEL_AGE_DAYS("commands.clearChannel.ageDays", ConfigType.LONG, false, "Max message age in days for clearchannel (0 = unlimited)"),
-    
+    SPOTIFY_MAX_TRACKS("playback.spotify.maxTracks", ConfigType.INT, false, "Most songs to load from one Spotify playlist, album or Liked Songs"),
+
     // Complex options - Nested configurations
     ALIASES("commands.aliases", ConfigType.CONFIG, false, "Command aliases configuration"),
     TRANSFORMS("playback.transforms", ConfigType.CONFIG, false, "Audio source transforms configuration"),
