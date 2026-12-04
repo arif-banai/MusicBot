@@ -19,6 +19,16 @@ import com.jagrosh.jmusicbot.Bot;
 import com.jagrosh.jmusicbot.BotConfig;
 import com.jagrosh.jmusicbot.audio.AudioSource;
 import com.jagrosh.jmusicbot.audio.PlayerManager;
+import com.jagrosh.jmusicbot.audio.spotify.SpotifyApiClient;
+import com.jagrosh.jmusicbot.audio.spotify.SpotifyAudioSourceManager;
+import com.jagrosh.jmusicbot.audio.spotify.SpotifyAudioTrack;
+import com.jagrosh.jmusicbot.audio.spotify.SpotifyDisabledSourceManager;
+import com.jagrosh.jmusicbot.audio.spotify.SpotifyLogin;
+import com.jagrosh.jmusicbot.audio.spotify.SpotifyService;
+import com.jagrosh.jmusicbot.audio.spotify.SpotifySong;
+import com.jagrosh.jmusicbot.audio.spotify.SpotifyWebValues;
+import com.jagrosh.jmusicbot.audio.spotify.SpotifyWebValuesProvider;
+import com.sedmelluq.discord.lavaplayer.tools.FriendlyException;
 import com.jagrosh.jmusicbot.ytdlp.LibraryAudioTrack;
 import com.jagrosh.jmusicbot.ytdlp.ProcessRunner;
 import com.jagrosh.jmusicbot.ytdlp.YtDlpDownloader;
@@ -201,6 +211,79 @@ class PlayerManagerTest {
         }
 
         private int indexOfSource(List<AudioSourceManager> sources, String name) {
+            for (int i = 0; i < sources.size(); i++) {
+                if (name.equals(sources.get(i).getSourceName())) {
+                    return i;
+                }
+            }
+            return -1;
+        }
+    }
+
+    @Nested
+    @DisplayName("Spotify Source Registration Tests")
+    class SpotifySourceRegistrationTests {
+
+        private static final String SPOTIFY_URL = "https://open.spotify.com/track/4cOdK2wGLETKBW3PvgPWqT";
+
+        @Test
+        @DisplayName("Spotify disabled: a Spotify URL fails with the turned-off message and the HTTP source never sees it")
+        void disabledSpotifyClaimsLinkBeforeHttp() {
+            when(config.proxyLavaplayer()).thenReturn(false);
+            when(config.isSpotifyEnabled()).thenReturn(false);
+            when(config.getEnabledAudioSources()).thenReturn(Set.of(AudioSource.HTTP));
+
+            playerManager.init();
+
+            List<AudioSourceManager> sources = playerManager.getSourceManagers();
+            int spotifyIndex = indexOf(sources, "spotify");
+            int httpIndex = indexOf(sources, "http");
+            assertInstanceOf(SpotifyDisabledSourceManager.class, sources.get(spotifyIndex));
+            assertTrue(httpIndex >= 0, "http source manager should be registered");
+            assertTrue(spotifyIndex < httpIndex, "spotify must be asked before http's catch-all");
+
+            FriendlyException e = assertThrows(FriendlyException.class,
+                    () -> playerManager.loadItemSync(new AudioReference(SPOTIFY_URL, null)));
+            assertEquals("Spotify links are turned off on this bot.", e.getMessage());
+        }
+
+        @Test
+        @DisplayName("Spotify enabled: the real source is registered from bot.getSpotify(), before http")
+        void enabledSpotifyRegistersRealSource() throws Exception {
+            SpotifyApiClient client = mock(SpotifyApiClient.class);
+            when(client.track(any(), eq("4cOdK2wGLETKBW3PvgPWqT"))).thenReturn(new SpotifySong(
+                    "4cOdK2wGLETKBW3PvgPWqT", "Title", List.of("Artist"), 1000L, null, null));
+            SpotifyService service = new SpotifyService(
+                    new SpotifyWebValuesProvider(SpotifyWebValues.bundled()), SpotifyLogin.disabled(), client);
+            when(bot.getSpotify()).thenReturn(service);
+            when(config.proxyLavaplayer()).thenReturn(false);
+            when(config.isSpotifyEnabled()).thenReturn(true);
+            when(config.getEnabledAudioSources()).thenReturn(Set.of(AudioSource.HTTP));
+
+            playerManager.init();
+
+            List<AudioSourceManager> sources = playerManager.getSourceManagers();
+            int spotifyIndex = indexOf(sources, "spotify");
+            assertInstanceOf(SpotifyAudioSourceManager.class, sources.get(spotifyIndex));
+            assertTrue(spotifyIndex < indexOf(sources, "http"));
+            assertInstanceOf(SpotifyAudioTrack.class,
+                    playerManager.loadItemSync(new AudioReference(SPOTIFY_URL, null)));
+        }
+
+        @Test
+        @DisplayName("Spotify enabled but no service: the stub is registered instead")
+        void enabledWithoutServiceFallsBackToStub() {
+            when(bot.getSpotify()).thenReturn(null);
+            when(config.proxyLavaplayer()).thenReturn(false);
+            when(config.isSpotifyEnabled()).thenReturn(true);
+
+            playerManager.init();
+
+            List<AudioSourceManager> sources = playerManager.getSourceManagers();
+            assertInstanceOf(SpotifyDisabledSourceManager.class, sources.get(indexOf(sources, "spotify")));
+        }
+
+        private int indexOf(List<AudioSourceManager> sources, String name) {
             for (int i = 0; i < sources.size(); i++) {
                 if (name.equals(sources.get(i).getSourceName())) {
                     return i;
