@@ -254,13 +254,17 @@ class SpotifyLoginFlowTest
         return user;
     }
 
-    private static ButtonInteractionEvent button(String id, long userId)
+    /** The reply action handed out by the last {@link #button} event. */
+    private ReplyCallbackAction buttonReply;
+
+    private ButtonInteractionEvent button(String id, long userId)
     {
         ButtonInteractionEvent event = mock(ButtonInteractionEvent.class);
         when(event.getComponentId()).thenReturn(id);
         User user = user(userId);
         when(event.getUser()).thenReturn(user);
-        when(event.reply(anyString())).thenReturn(mock(ReplyCallbackAction.class, RETURNS_SELF));
+        buttonReply = mock(ReplyCallbackAction.class, RETURNS_SELF);
+        when(event.reply(anyString())).thenReturn(buttonReply);
         when(event.replyModal(any(Modal.class))).thenReturn(mock(ModalCallbackAction.class));
         return event;
     }
@@ -271,6 +275,7 @@ class SpotifyLoginFlowTest
         final ModalInteractionEvent event = mock(ModalInteractionEvent.class);
         final InteractionHook hook = mock(InteractionHook.class);
         final ReplyCallbackAction deferred = mock(ReplyCallbackAction.class, RETURNS_SELF);
+        final ReplyCallbackAction replied = mock(ReplyCallbackAction.class, RETURNS_SELF);
         final List<String> replies = Collections.synchronizedList(new ArrayList<>());
 
         Submission(String modalId, long userId, String value)
@@ -289,7 +294,7 @@ class SpotifyLoginFlowTest
             when(event.reply(anyString())).thenAnswer(inv ->
             {
                 replies.add(inv.getArgument(0));
-                return mock(ReplyCallbackAction.class, RETURNS_SELF);
+                return replied;
             });
             when(hook.editOriginal(anyString())).thenAnswer(inv ->
             {
@@ -492,6 +497,26 @@ class SpotifyLoginFlowTest
         assertEquals(2, dms.size());
     }
 
+    @Test
+    @DisplayName("a hand-made cookie rejected after the no-cookie DM gets its own DM")
+    void rejectedAfterNoCookieDmsAgain() throws Exception
+    {
+        SpotifyLogin login = useLogin();
+        listener().startup();
+        assertEquals(1, dms.size());
+
+        writeCookie(COOKIE);
+        tokenHandler = request -> new MockResponse().setResponseCode(401);
+        try(HttpInterface http = httpManager.getInterface())
+        {
+            login.accessToken(http);
+            login.accessToken(http);
+        }
+
+        assertEquals(State.COOKIE_REJECTED, login.state());
+        assertEquals(2, dms.size());
+    }
+
     // ---- button ----
 
     @Test
@@ -504,6 +529,7 @@ class SpotifyLoginFlowTest
         listener().onButtonInteraction(event);
 
         verify(event).reply(SpotifyLoginListener.NOT_OWNER);
+        verify(buttonReply).setEphemeral(true);
         verify(event, never()).replyModal(any(Modal.class));
     }
 
@@ -532,6 +558,7 @@ class SpotifyLoginFlowTest
         listener().onButtonInteraction(event);
 
         verify(event).reply(SpotifyLoginListener.LOGIN_OFF);
+        verify(buttonReply).setEphemeral(true);
         verify(event, never()).replyModal(any(Modal.class));
     }
 
@@ -666,6 +693,7 @@ class SpotifyLoginFlowTest
         Submission submission = submit(STRANGER, COOKIE);
 
         assertEquals(List.of(SpotifyLoginListener.NOT_OWNER), submission.replies);
+        verify(submission.replied).setEphemeral(true);
         verify(submission.event, never()).deferReply(anyBoolean());
         assertTrue(tokenRequests.isEmpty());
         assertFalse(Files.exists(cookieFile));
@@ -680,6 +708,7 @@ class SpotifyLoginFlowTest
         Submission submission = submit(OWNER, COOKIE);
 
         assertEquals(List.of(SpotifyLoginListener.LOGIN_OFF), submission.replies);
+        verify(submission.replied).setEphemeral(true);
         assertTrue(tokenRequests.isEmpty());
     }
 

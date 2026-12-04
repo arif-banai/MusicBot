@@ -98,11 +98,16 @@ public class SpotifyLoginListener extends ListenerAdapter
     private final Executor worker;
     private final AtomicBoolean started = new AtomicBoolean();
 
-    /** Guards {@link #ownerReminded}. */
+    /** Guards {@link #remindedAbout}. */
     private final Object reminderLock = new Object();
 
-    /** Whether the owner has had the login DM since the login last worked. */
-    private boolean ownerReminded;
+    /**
+     * The state the owner was last DMed about ({@link State#NO_COOKIE} or
+     * {@link State#COOKIE_REJECTED}), or {@code null} once the login has moved to another state
+     * since. Keeps the DM to once per state entered.
+     */
+    @Nullable
+    private State remindedAbout;
 
     /**
      * Contacts Spotify and sends DMs on the bot's thread pool.
@@ -159,37 +164,40 @@ public class SpotifyLoginListener extends ListenerAdapter
         // A transient failure leaves the state at OK: no DM for that.
         State state = login.state();
         if (state == State.NO_COOKIE || state == State.COOKIE_REJECTED)
-            remindOwner();
+            remindOwner(state);
     }
 
     private void onStateChange(State state)
     {
         if (state == State.COOKIE_REJECTED)
         {
-            remindOwner();
+            remindOwner(state);
             return;
         }
         synchronized (reminderLock)
         {
-            ownerReminded = false;
+            remindedAbout = null;
         }
         if (state == State.SECRET_OUTDATED)
             LOGGER.warn(SECRET_OUTDATED_LOG);
     }
 
     /**
-     * DMs the owner the login message, unless they already had it since the login last worked.
+     * DMs the owner the login message, unless they already had it for this state: the startup
+     * check and the state listener can both see the same rejection.
+     *
+     * @param reason {@link State#NO_COOKIE} or {@link State#COOKIE_REJECTED}
      */
-    private void remindOwner()
+    private void remindOwner(State reason)
     {
         JDA jda = bot.getJDA();
         if (jda == null)
             return;
         synchronized (reminderLock)
         {
-            if (ownerReminded)
+            if (remindedAbout == reason)
                 return;
-            ownerReminded = true;
+            remindedAbout = reason;
         }
         jda.openPrivateChannelById(bot.getConfig().getOwnerId())
                 .flatMap(channel -> channel.sendMessage(loginDm()))
