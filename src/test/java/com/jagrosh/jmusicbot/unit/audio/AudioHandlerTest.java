@@ -1795,6 +1795,27 @@ public class AudioHandlerTest extends TestBase {
         }
 
         @Test
+        @DisplayName("a Spotify song with no request (default playlist) plays, enters history and repeats")
+        void noRequestMetadataPlaysAndRepeats()
+        {
+            when(settings.getRepeatMode()).thenReturn(RepeatMode.SINGLE);
+            FakeSourceTrack yt = video("dQw4w9WgXcQ");
+            when(resolver.resolve(song)).thenReturn(CompletableFuture.completedFuture(new Confident(yt)));
+            SpotifyAudioTrack placeholder = new SpotifyAudioTrack(song, source); // no QueuedTrack, no user data
+
+            audioHandler.playPrepared(placeholder);
+            audioHandler.onTrackEnd(audioPlayer, placeholder, AudioTrackEndReason.FINISHED);
+            AudioTrack picked = lastPlayed();
+            audioHandler.onTrackStart(audioPlayer, picked);
+            audioHandler.onTrackEnd(audioPlayer, picked, AudioTrackEndReason.FINISHED);
+
+            assertEquals(1, audioHandler.getPreviousTracks().size());
+            assertEquals("Song", FormatUtil.getTrackTitle(lastPlayed()));
+            assertNotSame(picked, lastPlayed());
+            verify(channel, never()).sendMessage(anyString());
+        }
+
+        @Test
         @DisplayName("a placeholder waiting for its pick isn't reported as stuck")
         void waitingPlaceholderNotStuck()
         {
@@ -1861,6 +1882,32 @@ public class AudioHandlerTest extends TestBase {
                 }
 
                 assertNull(player.getPlayingTrack(), "a late pick must never start playback");
+
+                // The other order: the pick is ready (the placeholder has ended itself) but the
+                // player hasn't polled its end yet when the stop comes. Only lavaplayer's
+                // track-switch lock decides this one; the stop must win.
+                SpotifySong third = new SpotifySong("2takcwOaAZWiXQijPHIx7B", "Third", List.of("Band"),
+                        190_000L, null, null);
+                FakeSourceTrack thirdVideo = video("thirdVideo0");
+                when(resolver.resolve(third)).thenReturn(CompletableFuture.completedFuture(new Confident(thirdVideo)));
+                QueuedTrack thirdQueued = queued(third);
+                handler.addTrack(thirdQueued);
+                assertSame(thirdQueued.getTrack(), player.getPlayingTrack());
+                SpotifyAudioTrack thirdPlaceholder = (SpotifyAudioTrack) thirdQueued.getTrack();
+                long until = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+                while (thirdPlaceholder.getState() != com.sedmelluq.discord.lavaplayer.track.AudioTrackState.FINISHED
+                        && System.nanoTime() < until)
+                    Thread.sleep(5);
+                assertEquals(com.sedmelluq.discord.lavaplayer.track.AudioTrackState.FINISHED, thirdPlaceholder.getState(),
+                        "the placeholder should have ended itself once its pick was ready");
+                player.stopTrack(); // before any provide() poll reports its end
+                for (int i = 0; i < 30; i++)
+                {
+                    player.provide();
+                    Thread.sleep(10);
+                }
+
+                assertNull(player.getPlayingTrack(), "a pick must not start after its placeholder was stopped");
             }
             finally
             {

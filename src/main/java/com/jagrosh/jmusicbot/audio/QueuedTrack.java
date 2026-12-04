@@ -35,7 +35,8 @@ public class QueuedTrack implements Queueable
         this.track.setUserData(rm == null ? RequestMetadata.EMPTY : rm);
 
         this.requestMetadata = rm;
-        if (this.track.isSeekable() && rm != null)
+        // requestInfo is null for a pick made for a Spotify song with no request (default playlist)
+        if (this.track.isSeekable() && rm != null && rm.requestInfo != null)
             track.setPosition(rm.requestInfo.startTimestamp);
     }
     
