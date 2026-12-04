@@ -47,6 +47,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ScheduledFuture;
+import java.util.concurrent.ThreadLocalRandom;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
@@ -77,7 +78,8 @@ public class SpotifyMatchPrompt implements SpotifyMatchMenu
 
     static final String SKIP_LABEL = "Skip this song";
     static final String ONLY_REQUESTER = "Only the person who queued this song, or a DJ, can pick.";
-    static final String EXPIRED = "This menu has expired.";
+    /** The ephemeral reply to a selection on a menu that is no longer open. */
+    public static final String EXPIRED = "This menu has expired.";
     static final String REPLACED = "A newer pick-a-match menu replaced this one.";
     static final String SHUTTING_DOWN = "The bot is shutting down.";
 
@@ -89,7 +91,12 @@ public class SpotifyMatchPrompt implements SpotifyMatchMenu
     private ScheduledExecutorService scheduler;
     private final boolean ownsScheduler;
     private final ConcurrentHashMap<Long, Menu> menus = new ConcurrentHashMap<>();
-    private final AtomicLong nextId = new AtomicLong();
+    /**
+     * Menu ids, starting from a random point each run: the id rides in the component id, and a
+     * menu left over from an earlier run (a crash, or a shutdown before its edit landed) must
+     * never match one posted in this run. {@link #handleSelect} also checks the message itself.
+     */
+    private final AtomicLong nextId = new AtomicLong(ThreadLocalRandom.current().nextLong(1L << 20, 1L << 52));
 
     /** One posted menu. */
     private static final class Menu
@@ -162,7 +169,7 @@ public class SpotifyMatchPrompt implements SpotifyMatchMenu
         GuildMessageChannel channel = channel(guildId, channelId);
         if (channel == null)
         {
-            settleFailed(menu, null, cantPostMessage(song));
+            settleNotPosted(menu);
             return menu.answer;
         }
         if (deadline != null && !scheduleDeadline(menu, deadline))
@@ -193,6 +200,17 @@ public class SpotifyMatchPrompt implements SpotifyMatchMenu
     }
 
     /**
+     * Closes the menu whose answer is {@code answer}, if it is still the guild's open menu.
+     */
+    @Override
+    public void close(long guildId, CompletableFuture<Optional<AudioTrack>> answer, String reason)
+    {
+        Menu menu = menus.get(guildId);
+        if (menu != null && menu.answer == answer)
+            settleFailed(menu, closedText(menu.song, reason), reason);
+    }
+
+    /**
      * @return whether the guild has a menu open
      */
     public boolean isOpen(long guildId)
@@ -212,7 +230,8 @@ public class SpotifyMatchPrompt implements SpotifyMatchMenu
         Guild guild = event.getGuild();
         Member member = event.getMember();
         Menu menu = menus.get(id.guildId());
-        if (menu == null || menu.id != id.promptId() || guild.getIdLong() != id.guildId())
+        if (menu == null || menu.id != id.promptId() || guild.getIdLong() != id.guildId()
+                || !isMessageOf(menu, event.getMessageIdLong()))
         {
             event.reply(EXPIRED).setEphemeral(true).queue(null, error -> { });
             return;
@@ -240,8 +259,9 @@ public class SpotifyMatchPrompt implements SpotifyMatchMenu
             return;
         }
         AudioTrack chosen = menu.candidates.get(index.get()).track();
-        save(menu.song, chosen);
+        // Acknowledge first: Discord wants an answer within 3 s, and saving writes a file.
         acknowledge(event, menu, "Playing " + escaped(title(chosen)) + " for " + escaped(menu.song.title()) + ".");
+        save(menu.song, chosen);
         menu.answer.complete(Optional.of(chosen));
     }
 
@@ -271,11 +291,14 @@ public class SpotifyMatchPrompt implements SpotifyMatchMenu
                 + (artists.isBlank() ? "" : " by " + escaped(artists)) + ". Pick one:";
     }
 
-    /** "**Song**: reason", or just "No one picked a match for Song, skipped.", which names the song itself. */
+    /**
+     * "**Song**: reason", or just "No one picked a match for Song, skipped.", which names the song
+     * itself. The title is markdown-escaped either way.
+     */
     static String closedText(SpotifySong song, String reason)
     {
         if (reason.equals(SpotifyPlayback.noPickMessage(song)))
-            return FormatUtil.filter(reason);
+            return "No one picked a match for " + escaped(song.title()) + ", skipped.";
         return "**" + escaped(song.title()) + "**: " + FormatUtil.filter(reason);
     }
 
@@ -313,8 +336,19 @@ public class SpotifyMatchPrompt implements SpotifyMatchMenu
             return label;
         int room = MAX_LABEL - suffix.length() - 1;
         if (room >= 10)
-            return title.substring(0, room).stripTrailing() + "…" + suffix;
-        return label.substring(0, MAX_LABEL - 1) + "…";
+            return cut(title, room).stripTrailing() + "…" + suffix;
+        return cut(label, MAX_LABEL - 1) + "…";
+    }
+
+    /** At most {@code max} UTF-16 units of {@code text}, never splitting a surrogate pair. */
+    static String cut(String text, int max)
+    {
+        if (text.length() <= max)
+            return text;
+        int end = max;
+        if (end > 0 && Character.isHighSurrogate(text.charAt(end - 1)))
+            end--;
+        return text.substring(0, end);
     }
 
     /** m:ss, or h:mm:ss for an hour or more. */
@@ -430,7 +464,24 @@ public class SpotifyMatchPrompt implements SpotifyMatchMenu
     private void onSendFailed(Menu menu, Throwable error)
     {
         LOGGER.warn("Spotify: couldn't post the pick-a-match menu for {}: {}", menu.song.id(), error.toString());
-        settleFailed(menu, null, cantPostMessage(menu.song));
+        settleNotPosted(menu);
+    }
+
+    /** Nobody saw this menu: fails it with {@link SpotifyMatchMenu.NotPostedException}, so the caller can ask again. */
+    private void settleNotPosted(Menu menu)
+    {
+        if (!claim(menu))
+            return;
+        menu.answer.completeExceptionally(new NotPostedException(cantPostMessage(menu.song)));
+    }
+
+    /** Whether {@code messageId} is the menu's posted message (never while it isn't known yet). */
+    private static boolean isMessageOf(Menu menu, long messageId)
+    {
+        synchronized (menu)
+        {
+            return menu.messageId != 0L && menu.messageId == messageId;
+        }
     }
 
     private boolean scheduleDeadline(Menu menu, Duration deadline)

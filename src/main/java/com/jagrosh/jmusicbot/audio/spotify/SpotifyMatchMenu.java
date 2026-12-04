@@ -16,6 +16,7 @@
 package com.jagrosh.jmusicbot.audio.spotify;
 
 import com.jagrosh.jmusicbot.audio.spotify.SpotifyMatchResolver.Candidate;
+import com.sedmelluq.discord.lavaplayer.tools.FriendlyException;
 import com.sedmelluq.discord.lavaplayer.track.AudioTrack;
 import org.jetbrains.annotations.Nullable;
 
@@ -33,12 +34,25 @@ import java.util.concurrent.CompletableFuture;
 public interface SpotifyMatchMenu
 {
     /**
+     * The menu couldn't be posted at all (request channel gone, send refused). Unlike the other
+     * failures nobody saw a menu, so the caller may ask again, or must say why the song is skipped.
+     */
+    final class NotPostedException extends FriendlyException
+    {
+        public NotPostedException(String message)
+        {
+            super(message, Severity.COMMON, null);
+        }
+    }
+
+    /**
      * Posts the menu in the request channel.
      *
      * @param deadline how long people have to answer, or {@code null} for no deadline (asked one
      *                 song ahead; the song's turn decides)
      * @return completes with the chosen track, with empty for "Skip this song", or fails with a
-     *         readable sentence (for example the deadline passing); the menu message says so itself
+     *         readable sentence (for example the deadline passing); the menu message says so itself.
+     *         A menu that couldn't be posted fails with {@link NotPostedException}.
      */
     CompletableFuture<Optional<AudioTrack>> open(long guildId, long channelId, long requesterId, SpotifySong song,
                                                  List<Candidate> candidates, @Nullable Duration deadline);
@@ -47,4 +61,13 @@ public interface SpotifyMatchMenu
      * Closes the guild's open menu, if any, showing {@code reason}.
      */
     void close(long guildId, String reason);
+
+    /**
+     * Closes the menu {@code open} returned {@code answer} for, if it is still open, showing
+     * {@code reason}; a newer menu in the guild is left alone.
+     */
+    default void close(long guildId, CompletableFuture<Optional<AudioTrack>> answer, String reason)
+    {
+        close(guildId, reason);
+    }
 }

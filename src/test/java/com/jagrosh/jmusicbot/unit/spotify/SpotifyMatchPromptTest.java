@@ -21,6 +21,7 @@ import com.jagrosh.jmusicbot.audio.RequestMetadata;
 import com.jagrosh.jmusicbot.audio.spotify.SpotifyApiClient;
 import com.jagrosh.jmusicbot.audio.spotify.SpotifyAudioSourceManager;
 import com.jagrosh.jmusicbot.audio.spotify.SpotifyAudioTrack;
+import com.jagrosh.jmusicbot.audio.spotify.SpotifyMatchMenu;
 import com.jagrosh.jmusicbot.audio.spotify.SpotifyMatchPrompt;
 import com.jagrosh.jmusicbot.audio.spotify.SpotifyMatchResolver;
 import com.jagrosh.jmusicbot.audio.spotify.SpotifyMatchResolver.Candidate;
@@ -193,7 +194,13 @@ class SpotifyMatchPromptTest
 
     private StringSelectInteractionEvent select(Member member, String value)
     {
+        return select(member, value, MESSAGE);
+    }
+
+    private StringSelectInteractionEvent select(Member member, String value, long messageId)
+    {
         StringSelectInteractionEvent event = mock(StringSelectInteractionEvent.class);
+        when(event.getMessageIdLong()).thenReturn(messageId);
         when(event.getGuild()).thenReturn(guild);
         when(event.getMember()).thenReturn(member);
         when(event.getValues()).thenReturn(List.of(value));
@@ -252,6 +259,7 @@ class SpotifyMatchPromptTest
     void onlyRequesterOrDj()
     {
         CompletableFuture<Optional<AudioTrack>> answer = open(SONG, candidates(), null);
+        sent(0);
         StringSelectInteractionEvent stranger = select(member(8L), "c0");
 
         prompt.handleSelect(stranger, menuId());
@@ -274,6 +282,7 @@ class SpotifyMatchPromptTest
     {
         List<Candidate> candidates = candidates();
         CompletableFuture<Optional<AudioTrack>> answer = open(SONG, candidates, null);
+        sent(0);
         StringSelectInteractionEvent event = select(member(REQUESTER), "c1");
 
         prompt.handleSelect(event, menuId());
@@ -292,6 +301,7 @@ class SpotifyMatchPromptTest
     {
         List<Candidate> odd = List.of(new Candidate(video("not a video id", "Song", "Artist", 200_000L), 0.6, null));
         CompletableFuture<Optional<AudioTrack>> answer = open(SONG, odd, null);
+        sent(0);
         StringSelectInteractionEvent event = select(member(REQUESTER), "c0");
 
         prompt.handleSelect(event, menuId());
@@ -305,6 +315,7 @@ class SpotifyMatchPromptTest
     void skipCompletesEmpty()
     {
         CompletableFuture<Optional<AudioTrack>> answer = open(SONG, candidates(), null);
+        sent(0);
         StringSelectInteractionEvent event = select(member(REQUESTER), "skip");
 
         prompt.handleSelect(event, menuId());
@@ -412,7 +423,9 @@ class SpotifyMatchPromptTest
 
         CompletableFuture<Optional<AudioTrack>> answer = open(SONG, candidates(), Duration.ofSeconds(60));
 
-        assertTrue(answer.isCompletedExceptionally());
+        assertEquals("Couldn't post the pick-a-match menu for Song, skipping.", failure(answer));
+        ExecutionException e = assertThrows(ExecutionException.class, answer::get);
+        assertInstanceOf(SpotifyMatchMenu.NotPostedException.class, e.getCause());
         assertFalse(prompt.isOpen(GUILD));
     }
 
@@ -427,7 +440,8 @@ class SpotifyMatchPromptTest
 
         failed.getValue().accept(new RuntimeException("Missing permission"));
 
-        assertTrue(answer.isCompletedExceptionally());
+        ExecutionException e = assertThrows(ExecutionException.class, answer::get);
+        assertInstanceOf(SpotifyMatchMenu.NotPostedException.class, e.getCause());
         assertFalse(prompt.isOpen(GUILD));
     }
 
@@ -436,10 +450,12 @@ class SpotifyMatchPromptTest
     void shutdownCompletesAll()
     {
         CompletableFuture<Optional<AudioTrack>> answer = open(SONG, candidates(), null);
+        sent(0);
 
         prompt.shutdown();
 
-        assertTrue(answer.isCompletedExceptionally());
+        assertEquals("The bot is shutting down.", failure(answer));
+        verify(channel).editMessageById(MESSAGE, "**Song**: The bot is shutting down.");
         assertFalse(prompt.isOpen(GUILD));
     }
 
@@ -489,5 +505,144 @@ class SpotifyMatchPromptTest
         {
             source.shutdown();
         }
+    }
+    @Test
+    @DisplayName("a select with the right menu id on a different message (e.g. from before a restart) is expired")
+    void otherMessageExpired()
+    {
+        CompletableFuture<Optional<AudioTrack>> answer = open(SONG, candidates(), null);
+        sent(0);
+        StringSelectInteractionEvent event = select(member(REQUESTER), "c0", MESSAGE + 5);
+
+        prompt.handleSelect(event, menuId());
+
+        verify(event).reply(SpotifyMatchPrompt.EXPIRED);
+        assertFalse(answer.isDone());
+        assertTrue(prompt.isOpen(GUILD));
+        assertTrue(store.videoIdFor(SONG.id()).isEmpty());
+    }
+
+    @Test
+    @DisplayName("a select before the menu message is known is expired")
+    void selectBeforeSentExpired()
+    {
+        CompletableFuture<Optional<AudioTrack>> answer = open(SONG, candidates(), null);
+        StringSelectInteractionEvent event = select(member(REQUESTER), "c0");
+
+        prompt.handleSelect(event, menuId());
+
+        verify(event).reply(SpotifyMatchPrompt.EXPIRED);
+        assertFalse(answer.isDone());
+    }
+
+    @Test
+    @DisplayName("menu ids don't repeat across runs, so an old menu never matches a new one")
+    void idsDifferAcrossRuns()
+    {
+        open(SONG, candidates(), null);
+        long first = menuId().promptId();
+        SpotifyMatchPrompt nextRun = new SpotifyMatchPrompt(bot, store, scheduler);
+        clearInvocations(createAction);
+
+        nextRun.open(GUILD, CHANNEL, REQUESTER, SONG, candidates(), null);
+
+        assertNotEquals(first, menuId().promptId());
+        assertTrue(first > 1 && menuId().promptId() > 1, "not counted from zero every run");
+        assertTrue(postedMenu().getCustomId().length() <= 100);
+    }
+
+    @Test
+    @DisplayName("an option value outside the menu is expired and changes nothing")
+    void outOfRangeOptionExpired()
+    {
+        CompletableFuture<Optional<AudioTrack>> answer = open(SONG, candidates(), null);
+        sent(0);
+        StringSelectInteractionEvent event = select(member(REQUESTER), "c7");
+
+        prompt.handleSelect(event, menuId());
+
+        verify(event).reply(SpotifyMatchPrompt.EXPIRED);
+        assertFalse(answer.isDone());
+        assertTrue(prompt.isOpen(GUILD));
+    }
+
+    @Test
+    @DisplayName("a select after the menu was closed is expired")
+    void selectAfterCloseExpired()
+    {
+        open(SONG, candidates(), null);
+        sent(0);
+        SpotifyPickMenuId id = menuId();
+        prompt.close(GUILD, "Stopped.");
+        StringSelectInteractionEvent event = select(member(REQUESTER), "c0");
+
+        prompt.handleSelect(event, id);
+
+        verify(event).reply(SpotifyMatchPrompt.EXPIRED);
+        assertTrue(store.videoIdFor(SONG.id()).isEmpty());
+    }
+
+    @Test
+    @DisplayName("closing by a menu's own answer leaves a newer menu in the guild open")
+    void closeByAnswerOnlyClosesThatMenu()
+    {
+        CompletableFuture<Optional<AudioTrack>> first = open(SONG, candidates(), null);
+        CompletableFuture<Optional<AudioTrack>> second = open(OTHER, candidates(), null);
+
+        prompt.close(GUILD, first, "Stopped.");
+        assertTrue(prompt.isOpen(GUILD));
+        assertFalse(second.isDone());
+
+        prompt.close(GUILD, second, "Stopped.");
+        assertFalse(prompt.isOpen(GUILD));
+        assertEquals("Stopped.", failure(second));
+    }
+
+    @Test
+    @DisplayName("the pick is acknowledged before it is saved to the file")
+    void acknowledgedBeforeSaved()
+    {
+        SpotifyMatchStore mockStore = mock(SpotifyMatchStore.class);
+        SpotifyMatchPrompt withMockStore = new SpotifyMatchPrompt(bot, mockStore, scheduler);
+        withMockStore.open(GUILD, CHANNEL, REQUESTER, SONG, candidates(), null);
+        sent(0);
+        StringSelectInteractionEvent event = select(member(REQUESTER), "c0");
+
+        withMockStore.handleSelect(event, menuId());
+
+        org.mockito.InOrder order = inOrder(event, mockStore);
+        order.verify(event).editMessage("Playing Song (Official Audio) for Song.");
+        order.verify(mockStore).save(SONG.id(), "cand0000000");
+    }
+
+    @Test
+    @DisplayName("titles are markdown-escaped in close and expiry text too")
+    void closedTextEscapesTitle()
+    {
+        SpotifySong starred = new SpotifySong("2takcwOaAZWiXQijPHIx7B", "A*B*C", List.of("Artist"), 200_000L, null, null);
+        CompletableFuture<Optional<AudioTrack>> answer = open(starred, candidates(), Duration.ofSeconds(60));
+        sent(0);
+        ArgumentCaptor<Runnable> expiry = ArgumentCaptor.forClass(Runnable.class);
+        verify(scheduler).schedule(expiry.capture(), anyLong(), any(TimeUnit.class));
+
+        expiry.getValue().run();
+
+        assertEquals("No one picked a match for A*B*C, skipped.", failure(answer));
+        verify(channel).editMessageById(MESSAGE, "No one picked a match for A\\*B\\*C, skipped.");
+    }
+
+    @Test
+    @DisplayName("shortened labels never split a character made of two UTF-16 units")
+    void labelsKeepSurrogatePairs()
+    {
+        String title = "A".repeat(48) + "\uD83D\uDE00".repeat(40); // the cut lands inside an emoji
+        open(SONG, List.of(new Candidate(video("cand0aaaaaa", title, "C".repeat(30), 200_000L), 0.5, "sped up")), null);
+
+        String label = postedMenu().getOptions().get(0).getLabel();
+
+        assertTrue(label.length() <= 100, label);
+        // codePoints() joins proper pairs, so any surrogate it still yields is a lone one
+        assertTrue(label.codePoints().noneMatch(cp -> cp >= 0xD800 && cp <= 0xDFFF), "no lone surrogate: " + label);
+        assertTrue(label.endsWith("(3:20) [sped up]"));
     }
 }

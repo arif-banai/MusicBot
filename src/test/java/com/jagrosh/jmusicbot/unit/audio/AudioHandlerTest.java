@@ -1969,7 +1969,7 @@ public class AudioHandlerTest extends TestBase {
             audioHandler.getQueue().remove(0);
             audioHandler.onQueueChanged();
 
-            verify(prompt).close(GUILD_ID, "This song isn't next any more.");
+            verify(prompt).close(eq(GUILD_ID), any(), eq("This song isn't next any more."));
             verify(resolver).resolve(other);
         }
 
@@ -1988,7 +1988,7 @@ public class AudioHandlerTest extends TestBase {
             front.setUserData(requestMetadata());
             audioHandler.addTrackToFront(new QueuedTrack(front, requestMetadata()));
 
-            verify(prompt).close(GUILD_ID, "This song isn't next any more.");
+            verify(prompt).close(eq(GUILD_ID), any(), eq("This song isn't next any more."));
         }
 
         @Test
@@ -2013,6 +2013,7 @@ public class AudioHandlerTest extends TestBase {
             verify(resolver, never()).resolve(other);
             verify(prompt, times(1)).open(anyLong(), anyLong(), anyLong(), any(), any(), any());
             verify(prompt, never()).close(anyLong(), anyString());
+            verify(prompt, never()).close(anyLong(), any(), anyString());
         }
 
         @Test

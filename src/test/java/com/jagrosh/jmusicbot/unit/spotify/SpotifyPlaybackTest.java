@@ -611,6 +611,114 @@ class SpotifyPlaybackTest
     }
 
     @Nested
+    @DisplayName("Fix round 1")
+    class FixRound1
+    {
+        @Test
+        @DisplayName("no ahead search (or second menu) starts while a song waits for its own pick")
+        void noPrefetchDuringTurn()
+        {
+            resolves(SONG, CompletableFuture.completedFuture(unsure()));
+            resolves(OTHER, CompletableFuture.completedFuture(unsure()));
+            SpotifyPlayback playback = playback(menu, true, Duration.ofSeconds(30));
+            playback.pickNow(queued(SONG), false); // its turn: menu with a 60 s deadline
+
+            playback.prefetch(queued(OTHER));
+
+            verify(resolver, never()).resolve(OTHER);
+            assertEquals(1, menu.opened.size());
+            assertTrue(menu.closed.isEmpty());
+        }
+
+        @Test
+        @DisplayName("a menu is closed by its own answer, not whatever menu the guild has open")
+        void closesByOwnAnswer()
+        {
+            resolves(SONG, CompletableFuture.completedFuture(unsure()));
+            resolves(OTHER, new CompletableFuture<>());
+            SpotifyPlayback playback = playback(menu, true, Duration.ofSeconds(30));
+
+            playback.prefetch(queued(SONG));
+            playback.prefetch(queued(OTHER));
+
+            assertEquals(List.of(menu.opened.get(0).answer), menu.closedHandles);
+        }
+
+        @Test
+        @DisplayName("a menu asked ahead that couldn't be posted is asked again at the song's turn, with a deadline")
+        void unpostedAheadMenuReaskedAtTurn() throws Exception
+        {
+            resolves(SONG, CompletableFuture.completedFuture(unsure()));
+            SpotifyPlayback playback = playback(menu, true, Duration.ofSeconds(30));
+            menu.nextAnswers.add(CompletableFuture.failedFuture(new SpotifyMatchMenu.NotPostedException(
+                    "Couldn't post the pick-a-match menu for Song, skipping.")));
+            SpotifyAudioTrack head = queued(SONG);
+            playback.prefetch(head);
+
+            CompletableFuture<AudioTrack> pick = playback.pickNow(head, true);
+
+            assertEquals(2, menu.opened.size());
+            assertEquals(Duration.ofSeconds(60), menu.opened.get(1).deadline);
+            assertFalse(pick.isDone());
+            menu.opened.get(1).answer.complete(Optional.of(video("chosen00000")));
+            assertEquals("chosen00000", pick.get(2, TimeUnit.SECONDS).getIdentifier());
+            assertTrue(posts.isEmpty());
+        }
+
+        @Test
+        @DisplayName("an ahead menu whose post fails after the turn began is asked again too")
+        void lateUnpostedAheadMenuReasked()
+        {
+            resolves(SONG, CompletableFuture.completedFuture(unsure()));
+            SpotifyPlayback playback = playback(menu, true, Duration.ofSeconds(30));
+            SpotifyAudioTrack head = queued(SONG);
+            playback.prefetch(head);
+            CompletableFuture<AudioTrack> pick = playback.pickNow(head, false);
+
+            menu.opened.get(0).answer.completeExceptionally(new SpotifyMatchMenu.NotPostedException(
+                    "Couldn't post the pick-a-match menu for Song, skipping."));
+
+            assertEquals(2, menu.opened.size());
+            assertFalse(pick.isDone());
+        }
+
+        @Test
+        @DisplayName("if asking again can't be posted either, the song is skipped with a channel message")
+        void reaskUnpostedSkipsWithMessage()
+        {
+            resolves(SONG, CompletableFuture.completedFuture(unsure()));
+            SpotifyPlayback playback = playback(menu, true, Duration.ofSeconds(30));
+            String cantPost = "Couldn't post the pick-a-match menu for Song, skipping.";
+            menu.nextAnswers.add(CompletableFuture.failedFuture(new SpotifyMatchMenu.NotPostedException(cantPost)));
+            menu.nextAnswers.add(CompletableFuture.failedFuture(new SpotifyMatchMenu.NotPostedException(cantPost)));
+            SpotifyAudioTrack head = queued(SONG);
+            playback.prefetch(head);
+
+            CompletableFuture<AudioTrack> pick = playback.pickNow(head, true);
+
+            assertEquals(cantPost, failureMessage(pick));
+            assertEquals(List.of(CHANNEL_ID + ":" + cantPost), posts);
+            assertEquals(2, menu.opened.size());
+        }
+
+        @Test
+        @DisplayName("a turn menu that can't be posted skips the song with a channel message (no endless re-asking)")
+        void turnMenuUnpostedSkipsWithMessage()
+        {
+            resolves(SONG, CompletableFuture.completedFuture(unsure()));
+            SpotifyPlayback playback = playback(menu, true, Duration.ofSeconds(30));
+            String cantPost = "Couldn't post the pick-a-match menu for Song, skipping.";
+            menu.nextAnswers.add(CompletableFuture.failedFuture(new SpotifyMatchMenu.NotPostedException(cantPost)));
+
+            CompletableFuture<AudioTrack> pick = playback.pickNow(queued(SONG), false);
+
+            assertEquals(cantPost, failureMessage(pick));
+            assertEquals(List.of(CHANNEL_ID + ":" + cantPost), posts);
+            assertEquals(1, menu.opened.size());
+        }
+    }
+
+    @Nested
     @DisplayName("Display and metadata")
     class Display
     {
@@ -701,6 +809,11 @@ class SpotifyPlaybackTest
         final List<String> events = new CopyOnWriteArrayList<>();
         /** Runs once, inside the next open, before the menu counts as posted. */
         volatile Runnable beforeOpen;
+        /** Answers handed out by the next opens, in order; a fresh pending one when empty. */
+        final java.util.Deque<CompletableFuture<Optional<AudioTrack>>> nextAnswers =
+                new java.util.concurrent.ConcurrentLinkedDeque<>();
+        /** The answer each close-by-handle named, in order. */
+        final List<CompletableFuture<Optional<AudioTrack>>> closedHandles = new CopyOnWriteArrayList<>();
 
         @Override
         public CompletableFuture<Optional<AudioTrack>> open(long guildId, long channelId, long requesterId,
@@ -712,7 +825,8 @@ class SpotifyPlaybackTest
             beforeOpen = null;
             if (hook != null)
                 hook.run();
-            CompletableFuture<Optional<AudioTrack>> answer = new CompletableFuture<>();
+            CompletableFuture<Optional<AudioTrack>> queuedAnswer = nextAnswers.poll();
+            CompletableFuture<Optional<AudioTrack>> answer = queuedAnswer != null ? queuedAnswer : new CompletableFuture<>();
             events.add("open");
             opened.add(new Opened(channelId, requesterId, song, deadline, answer));
             return answer;
@@ -723,6 +837,13 @@ class SpotifyPlaybackTest
         {
             events.add("close:" + reason);
             closed.add(reason);
+        }
+
+        @Override
+        public void close(long guildId, CompletableFuture<Optional<AudioTrack>> answer, String reason)
+        {
+            closedHandles.add(answer);
+            close(guildId, reason);
         }
     }
 }

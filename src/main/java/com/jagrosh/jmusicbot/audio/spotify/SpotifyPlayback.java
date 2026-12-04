@@ -128,6 +128,8 @@ public class SpotifyPlayback
         final CompletableFuture<Resolution> resolution;
         /** Set (before the menu is posted) when a menu is opened for this song. */
         CompletableFuture<Optional<AudioTrack>> menu;
+        /** The posted menu's own answer, once {@code open} returned: closes exactly that menu. */
+        CompletableFuture<Optional<AudioTrack>> posted;
         boolean dropped;
         String dropReason;
 
@@ -148,6 +150,8 @@ public class SpotifyPlayback
         final Lookup lookup;
         final CompletableFuture<AudioTrack> result;
         boolean dropped;
+        /** Whether a menu was opened at this turn (so one that can't be posted isn't asked again). */
+        boolean askedAtTurn;
 
         Turn(SpotifyAudioTrack track, Lookup lookup, CompletableFuture<AudioTrack> result)
         {
@@ -339,8 +343,8 @@ public class SpotifyPlayback
                 markDropped(stale, NOT_NEXT);
                 ahead = null;
             }
-            if (song != null && ahead == null && !picks.containsKey(song.song().id())
-                    && (turn == null || !sameSong(turn.track, song)))
+            // Nothing new while a song waits for its own pick: its menu is the guild's one menu.
+            if (song != null && ahead == null && !picks.containsKey(song.song().id()) && turn == null)
             {
                 ahead = started = startLookup(song);
             }
@@ -509,6 +513,7 @@ public class SpotifyPlayback
             if (!menuWasOpen && menu == null)
             {
                 menu = current.lookup.menu = new CompletableFuture<>();
+                current.askedAtTurn = true;
                 reserved = true;
             }
         }
@@ -522,8 +527,10 @@ public class SpotifyPlayback
             if (previousSongWasPlaying)
             {
                 // Asked while the previous song played, and nobody answered by this song's turn.
-                closeMenu(current.lookup, noPickMessage(song));
+                // Fail first: it marks the lookup dropped, so a menu still being posted is closed
+                // by postMenu once posted.
                 fail(current, noPickMessage(song), false);
+                closeMenu(current.lookup, noPickMessage(song));
                 return;
             }
             // Open, but no song played meanwhile: give people the turn's deadline to answer.
@@ -532,17 +539,42 @@ public class SpotifyPlayback
             {
                 if (isPending(current) && !open.isDone())
                 {
-                    closeMenu(current.lookup, noPickMessage(song));
                     fail(current, noPickMessage(song), false);
+                    closeMenu(current.lookup, noPickMessage(song));
                 }
             });
         }
-        menu.whenComplete((choice, error) -> onAnswered(current, choice, error));
+        menu.whenComplete((choice, error) -> onAnswered(current, unsure, choice, error));
     }
 
-    private void onAnswered(Turn current, Optional<AudioTrack> choice, Throwable error)
+    private void onAnswered(Turn current, Unsure unsure, Optional<AudioTrack> choice, Throwable error)
     {
         SpotifySong song = current.track.song();
+        if (error != null && unwrap(error) instanceof SpotifyMatchMenu.NotPostedException)
+        {
+            // Nobody saw a menu. One asked ahead is asked again now, with the turn's deadline;
+            // one asked at the turn skips the song, saying why (nothing else will).
+            CompletableFuture<Optional<AudioTrack>> again = null;
+            synchronized (this)
+            {
+                if (current.dropped)
+                    return;
+                if (!current.askedAtTurn)
+                {
+                    current.askedAtTurn = true;
+                    again = current.lookup.menu = new CompletableFuture<>();
+                    current.lookup.posted = null;
+                }
+            }
+            if (again == null)
+            {
+                fail(current, readable(error, noPickMessage(song)), true);
+                return;
+            }
+            postMenu(current.lookup, unsure, MENU_DEADLINE);
+            again.whenComplete((next, nextError) -> onAnswered(current, unsure, next, nextError));
+            return;
+        }
         if (error != null)
             fail(current, readable(error, noPickMessage(song)), false); // the menu says why
         else if (choice != null && choice.isPresent())
@@ -558,9 +590,18 @@ public class SpotifyPlayback
     private void postMenu(Lookup lookup, Unsure unsure, @Nullable Duration deadline)
     {
         CompletableFuture<Optional<AudioTrack>> reserved;
+        String droppedBefore = null;
         synchronized (this)
         {
             reserved = lookup.menu;
+            if (lookup.dropped)
+                droppedBefore = lookup.dropReason == null ? STOPPED : lookup.dropReason;
+        }
+        if (droppedBefore != null)
+        {
+            // Dropped while the menu was being reserved: don't post it at all.
+            reserved.completeExceptionally(new FriendlyException(droppedBefore, Severity.COMMON, null));
+            return;
         }
         SpotifySong song = lookup.track.song();
         RequestMetadata rm = metadataOf(lookup.track);
@@ -601,6 +642,8 @@ public class SpotifyPlayback
         boolean droppedMeanwhile;
         synchronized (this)
         {
+            if (lookup.menu == reserved)
+                lookup.posted = answer;
             droppedMeanwhile = lookup.dropped;
         }
         if (droppedMeanwhile)
@@ -675,19 +718,25 @@ public class SpotifyPlayback
         closeMenu(lookup, reason == null ? STOPPED : reason);
     }
 
-    /** Closes the lookup's menu if it has one that is still unanswered. */
+    /**
+     * Closes the lookup's menu if it has one that is posted and still unanswered, by its own
+     * answer, so a newer menu in the guild is never closed instead. A menu not posted yet is
+     * closed by {@link #postMenu} once posted: every caller marks the lookup dropped first.
+     */
     private void closeMenu(Lookup lookup, String reason)
     {
         CompletableFuture<Optional<AudioTrack>> menu;
+        CompletableFuture<Optional<AudioTrack>> posted;
         synchronized (this)
         {
             menu = lookup.menu;
+            posted = lookup.posted;
         }
-        if (prompts == null || menu == null || menu.isDone())
+        if (prompts == null || menu == null || menu.isDone() || posted == null)
             return;
         try
         {
-            prompts.close(guildId, reason);
+            prompts.close(guildId, posted, reason);
         }
         catch (RuntimeException ex)
         {

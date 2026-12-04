@@ -372,6 +372,7 @@ class ComponentIdParsersTest
         assertTrue(ComponentIdParsers.parseLibTokenArg("").isEmpty());
         assertTrue(ComponentIdParsers.parseLibTokenArg("abc_notanumber").isEmpty());
     }
+
     @Test
     void spotifyPickMenuId_roundTrips()
     {

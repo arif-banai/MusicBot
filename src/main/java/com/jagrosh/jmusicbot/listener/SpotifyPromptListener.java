@@ -51,7 +51,7 @@ public class SpotifyPromptListener extends ListenerAdapter
         if (parsed.isEmpty() || prompts == null)
         {
             // Garbled, or left over from before a restart or from while Spotify was on.
-            event.reply("This menu has expired.").setEphemeral(true).queue(null, error -> { });
+            event.reply(SpotifyMatchPrompt.EXPIRED).setEphemeral(true).queue(null, error -> { });
             return;
         }
         prompts.handleSelect(event, parsed.get());
