@@ -156,7 +156,7 @@ public class SpotifyMatchResolver
      * searched), else a search for {@code "<first artist> - <title>"}, and when that finds nothing
      * even close, one more search for {@code "<title> <all artists>"}. A failed search counts as
      * no results; if every search failed, the future fails with a {@link FriendlyException} whose
-     * message is fit to show ("Couldn't search YouTube for <title>.").
+     * message is fit to show ({@code "Couldn't search YouTube for <title>."}).
      */
     public CompletableFuture<Resolution> resolve(SpotifySong song)
     {

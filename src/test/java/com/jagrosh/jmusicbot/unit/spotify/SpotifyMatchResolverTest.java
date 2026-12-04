@@ -25,7 +25,10 @@ import com.jagrosh.jmusicbot.audio.spotify.SpotifyMatchStore;
 import com.jagrosh.jmusicbot.audio.spotify.SpotifySong;
 import com.sedmelluq.discord.lavaplayer.player.AudioLoadResultHandler;
 import com.sedmelluq.discord.lavaplayer.player.AudioPlayerManager;
+import com.sedmelluq.discord.lavaplayer.player.DefaultAudioPlayerManager;
+import com.sedmelluq.discord.lavaplayer.source.AudioSourceManager;
 import com.sedmelluq.discord.lavaplayer.tools.FriendlyException;
+import com.sedmelluq.discord.lavaplayer.track.AudioReference;
 import com.sedmelluq.discord.lavaplayer.track.AudioTrack;
 import com.sedmelluq.discord.lavaplayer.track.AudioTrackInfo;
 import com.sedmelluq.discord.lavaplayer.track.BasicAudioPlaylist;
@@ -654,6 +657,40 @@ class SpotifyMatchResolverTest
             ExecutionException e = assertThrows(ExecutionException.class,
                     () -> resolver.resolve(spotify("Hello", 295_000L, "Adele")).get(10, TimeUnit.SECONDS));
             assertEquals("Couldn't search YouTube for Hello.", e.getCause().getMessage());
+        }
+
+        @Test
+        @DisplayName("with a real player manager: search results arrive on the resolver thread, and a source failure is a failed search")
+        void realPlayerManager() throws Exception
+        {
+            AudioTrack topic = yt("Hello", "Adele - Topic", 295_000L);
+            AudioSourceManager youtube = mock(AudioSourceManager.class);
+            when(youtube.getSourceName()).thenReturn("fake-youtube");
+            when(youtube.loadItem(any(), any())).thenAnswer(inv ->
+            {
+                String id = inv.<AudioReference>getArgument(1).identifier;
+                if(id.equals("ytsearch:Adele - Hello"))
+                {
+                    return new BasicAudioPlaylist("Search results for: Adele - Hello", List.of(topic), null, true);
+                }
+                throw new FriendlyException("Something broke", FriendlyException.Severity.SUSPICIOUS, null);
+            });
+            DefaultAudioPlayerManager real = new DefaultAudioPlayerManager();
+            real.registerSourceManager(youtube);
+            SpotifyMatchResolver realResolver = new SpotifyMatchResolver(real, store);
+            try
+            {
+                assertSame(topic, confident(realResolver.resolve(spotify("Hello", 295_000L, "Adele"))
+                        .get(10, TimeUnit.SECONDS)));
+                ExecutionException e = assertThrows(ExecutionException.class, () -> realResolver
+                        .resolve(spotify("Halo", 261_000L, "Beyonce")).get(10, TimeUnit.SECONDS));
+                assertEquals("Couldn't search YouTube for Halo.", e.getCause().getMessage());
+            }
+            finally
+            {
+                realResolver.shutdown();
+                real.shutdown();
+            }
         }
     }
 }
