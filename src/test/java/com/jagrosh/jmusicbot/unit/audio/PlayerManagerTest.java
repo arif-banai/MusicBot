@@ -22,7 +22,9 @@ import com.jagrosh.jmusicbot.audio.PlayerManager;
 import com.jagrosh.jmusicbot.audio.spotify.SpotifyApiClient;
 import com.jagrosh.jmusicbot.audio.spotify.SpotifyAudioSourceManager;
 import com.jagrosh.jmusicbot.audio.spotify.SpotifyAudioTrack;
+import com.jagrosh.jmusicbot.audio.spotify.SpotifyCollection;
 import com.jagrosh.jmusicbot.audio.spotify.SpotifyDisabledSourceManager;
+import com.jagrosh.jmusicbot.audio.spotify.SpotifyException;
 import com.jagrosh.jmusicbot.audio.spotify.SpotifyLogin;
 import com.jagrosh.jmusicbot.audio.spotify.SpotifyService;
 import com.jagrosh.jmusicbot.audio.spotify.SpotifySong;
@@ -37,6 +39,7 @@ import com.jagrosh.jmusicbot.ytdlp.YtDlpService;
 import com.jagrosh.jmusicbot.ytdlp.YtDlpSettings;
 import com.sedmelluq.discord.lavaplayer.source.AudioSourceManager;
 import com.sedmelluq.discord.lavaplayer.track.AudioItem;
+import com.sedmelluq.discord.lavaplayer.track.AudioPlaylist;
 import com.sedmelluq.discord.lavaplayer.track.AudioReference;
 import com.sedmelluq.discord.lavaplayer.track.AudioTrackInfo;
 import com.typesafe.config.ConfigFactory;
@@ -226,6 +229,9 @@ class PlayerManagerTest {
 
         private static final String SPOTIFY_URL = "https://open.spotify.com/track/4cOdK2wGLETKBW3PvgPWqT";
 
+        @TempDir
+        Path tempDir;
+
         @Test
         @DisplayName("Spotify disabled: a Spotify URL fails with the turned-off message and the HTTP source never sees it")
         void disabledSpotifyClaimsLinkBeforeHttp() {
@@ -268,6 +274,50 @@ class PlayerManagerTest {
             assertTrue(spotifyIndex < indexOf(sources, "http"));
             assertInstanceOf(SpotifyAudioTrack.class,
                     playerManager.loadItemSync(new AudioReference(SPOTIFY_URL, null)));
+        }
+
+        @Test
+        @DisplayName("Spotify enabled: the service's login state reaches the source's error wording")
+        void enabledSpotifyPassesLoginState() throws Exception {
+            String playlistId = "37i9dQZF1DXcBWIGoYBM5M";
+            Path cookie = tempDir.resolve("spotifycookie.txt");
+            Files.writeString(cookie, "cookie-value");
+            SpotifyWebValuesProvider values = new SpotifyWebValuesProvider(SpotifyWebValues.bundled());
+            SpotifyApiClient client = mock(SpotifyApiClient.class);
+            when(client.playlist(any(), eq(playlistId)))
+                    .thenThrow(new SpotifyException(SpotifyException.Kind.NOT_FOUND_OR_PRIVATE, "detail"));
+            when(bot.getSpotify()).thenReturn(new SpotifyService(values, new SpotifyLogin(cookie, values), client));
+            when(config.proxyLavaplayer()).thenReturn(false);
+            when(config.isSpotifyEnabled()).thenReturn(true);
+
+            playerManager.init();
+
+            FriendlyException e = assertThrows(FriendlyException.class, () -> playerManager.loadItemSync(
+                    new AudioReference("https://open.spotify.com/playlist/" + playlistId, null)));
+            assertEquals("The bot's Spotify account can't see that playlist. Share it with that account or make it public.",
+                    e.getMessage());
+        }
+
+        @Test
+        @DisplayName("Spotify enabled: playback.maxTrackSeconds reaches the source, dropping overlong songs")
+        void enabledSpotifyPassesMaxSeconds() throws Exception {
+            String albumId = "1DFixLWuPkv3KT3TnV35m3";
+            SpotifyApiClient client = mock(SpotifyApiClient.class);
+            when(client.album(any(), eq(albumId))).thenReturn(new SpotifyCollection("Album", null, List.of(
+                    new SpotifySong("0000000000000000000001", "Short", List.of("A"), 30_000L, null, null),
+                    new SpotifySong("0000000000000000000002", "Long", List.of("A"), 200_000L, null, null),
+                    new SpotifySong("0000000000000000000003", "Short too", List.of("A"), 40_000L, null, null))));
+            SpotifyWebValuesProvider values = new SpotifyWebValuesProvider(SpotifyWebValues.bundled());
+            when(bot.getSpotify()).thenReturn(new SpotifyService(values, SpotifyLogin.disabled(), client));
+            when(config.proxyLavaplayer()).thenReturn(false);
+            when(config.isSpotifyEnabled()).thenReturn(true);
+            when(config.getMaxSeconds()).thenReturn(60L);
+
+            playerManager.init();
+
+            AudioPlaylist playlist = assertInstanceOf(AudioPlaylist.class, playerManager.loadItemSync(
+                    new AudioReference("https://open.spotify.com/album/" + albumId, null)));
+            assertEquals(2, playlist.getTracks().size());
         }
 
         @Test

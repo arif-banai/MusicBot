@@ -26,6 +26,7 @@ import com.jagrosh.jmusicbot.audio.spotify.SpotifySong;
 import com.sedmelluq.discord.lavaplayer.player.AudioPlayerManager;
 import com.sedmelluq.discord.lavaplayer.player.DefaultAudioPlayerManager;
 import com.sedmelluq.discord.lavaplayer.tools.FriendlyException;
+import com.sedmelluq.discord.lavaplayer.tools.io.HttpConfigurable;
 import com.sedmelluq.discord.lavaplayer.tools.io.HttpInterface;
 import com.sedmelluq.discord.lavaplayer.tools.io.MessageInput;
 import com.sedmelluq.discord.lavaplayer.tools.io.MessageOutput;
@@ -114,6 +115,13 @@ class SpotifyAudioSourceManagerTest
     void sourceName()
     {
         assertEquals("spotify", manager.getSourceName());
+    }
+
+    @Test
+    @DisplayName("is HttpConfigurable, so the bot's lavaplayer proxy settings reach Spotify requests")
+    void proxyConfigurable()
+    {
+        assertInstanceOf(HttpConfigurable.class, manager);
     }
 
     @Nested
