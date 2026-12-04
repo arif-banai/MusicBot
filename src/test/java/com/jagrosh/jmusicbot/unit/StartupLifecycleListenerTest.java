@@ -123,11 +123,6 @@ public class StartupLifecycleListenerTest {
 
         @BeforeEach
         void setUpSpotify() {
-            // Background work runs on the calling thread.
-            doAnswer(inv -> {
-                ((Runnable) inv.getArgument(0)).run();
-                return null;
-            }).when(fixture.getThreadpool()).execute(any(Runnable.class));
             dm = mock(PrivateChannel.class);
             @SuppressWarnings("unchecked")
             CacheRestAction<PrivateChannel> open = mock(CacheRestAction.class);
@@ -143,7 +138,8 @@ public class StartupLifecycleListenerTest {
             when(fixture.getConfig().isSpotifyLoginEnabled()).thenReturn(true);
             // No source manager: the startup check never reaches the network.
             when(fixture.getPlayerManager().source(SpotifyAudioSourceManager.class)).thenReturn(null);
-            listener = new StartupLifecycleListener(fixture.getBot());
+            // The login check runs on the calling thread.
+            listener = new StartupLifecycleListener(fixture.getBot(), new SpotifyLoginListener(fixture.getBot(), Runnable::run));
         }
 
         private SpotifyLogin login(Path cookieFile) {
@@ -164,6 +160,17 @@ public class StartupLifecycleListenerTest {
             ArgumentCaptor<MessageCreateData> sent = ArgumentCaptor.forClass(MessageCreateData.class);
             verify(dm).sendMessage(sent.capture());
             assertEquals(SpotifyLoginListener.DM_TEXT, sent.getValue().getContent());
+        }
+
+        @Test
+        @DisplayName("DMs through the ready event's JDA when Bot has none yet")
+        void onReady_dmsBeforeBotHasJda() {
+            login(dir.resolve("spotifycookie.txt"));
+            when(fixture.getBot().getJDA()).thenReturn(null);
+
+            listener.onReady(fixture.getReadyEvent());
+
+            verify(dm).sendMessage(any(MessageCreateData.class));
         }
 
         @Test
@@ -211,6 +218,16 @@ public class StartupLifecycleListenerTest {
             listener.onShutdown(fixture.getShutdownEvent());
 
             verify(fixture.getBot()).shutdown();
+        }
+
+        @Test
+        @DisplayName("stops the Spotify login worker")
+        void onShutdown_stopsSpotifyLogin() {
+            SpotifyLoginListener spotifyLogin = mock(SpotifyLoginListener.class);
+
+            new StartupLifecycleListener(fixture.getBot(), spotifyLogin).onShutdown(fixture.getShutdownEvent());
+
+            verify(spotifyLogin).shutdown();
         }
     }
 }

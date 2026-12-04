@@ -104,6 +104,13 @@ public final class SpotifyLogin implements SpotifyTokenSource
         SECRET_OUTDATED
     }
 
+    /**
+     * The one warning logged each time Spotify says the TOTP secret has expired
+     * ({@link State#SECRET_OUTDATED}), from the exchange or from {@link #tryCookie}.
+     */
+    public static final String SECRET_OUTDATED_LOG = "Spotify login needs updated Spotify values "
+            + "(turn on playback.spotify.autoUpdate or update the bot); the cookie is fine.";
+
     /** Exchange for a new token this long before the old one expires. */
     private static final long TOKEN_REFRESH_MARGIN_MS = 60L * 1000;
 
@@ -494,9 +501,8 @@ public final class SpotifyLogin implements SpotifyTokenSource
 
     private static void logSecretOutdated(TotpSecret secret)
     {
-        LOGGER.warn("Spotify login failed: Spotify says the TOTP secret (version {}) has expired. The Spotify values "
-                + "need an update (update the bot, or turn on playback.spotify.autoUpdate); the cookie is not the problem.",
-                secret.version());
+        LOGGER.warn(SECRET_OUTDATED_LOG);
+        LOGGER.debug("Spotify says the TOTP secret version {} has expired", secret.version());
     }
 
     // ---- the exchange ----

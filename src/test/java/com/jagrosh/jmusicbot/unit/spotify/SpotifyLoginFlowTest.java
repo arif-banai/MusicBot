@@ -98,6 +98,9 @@ class SpotifyLoginFlowTest
     /** Not a real cookie; checked never to reach a reply or the log. */
     private static final String COOKIE = "SECRETCOOKIE123";
 
+    private static final String SECRET_OUTDATED_LOG = "Spotify login needs updated Spotify values "
+            + "(turn on playback.spotify.autoUpdate or update the bot); the cookie is fine.";
+
     private static final long OWNER = 111L;
     private static final long STRANGER = 222L;
 
@@ -122,6 +125,7 @@ class SpotifyLoginFlowTest
     private SpotifyService spotify;
     private PlayerManager players;
     private SpotifyAudioSourceManager source;
+    private JDA jda;
     private PrivateChannel dm;
     private final List<MessageCreateData> dms = Collections.synchronizedList(new ArrayList<>());
 
@@ -171,8 +175,9 @@ class SpotifyLoginFlowTest
         when(players.source(SpotifyAudioSourceManager.class)).thenReturn(source);
         when(source.getHttpInterface()).thenAnswer(inv -> httpManager.getInterface());
 
-        JDA jda = mock(JDA.class);
-        when(bot.getJDA()).thenReturn(jda);
+        jda = mock(JDA.class);
+        // READY can arrive before Bot has its JDA: the listener keeps the one startup() gets.
+        when(bot.getJDA()).thenReturn(null);
         dm = mock(PrivateChannel.class);
         @SuppressWarnings("unchecked")
         CacheRestAction<PrivateChannel> open = mock(CacheRestAction.class);
@@ -221,6 +226,11 @@ class SpotifyLoginFlowTest
     private SpotifyLoginListener listener()
     {
         return new SpotifyLoginListener(bot, Runnable::run);
+    }
+
+    private List<String> warnings()
+    {
+        return logs.list.stream().filter(e -> e.getLevel() == Level.WARN).map(ILoggingEvent::getFormattedMessage).toList();
     }
 
     private void writeCookie(String content) throws Exception
@@ -345,8 +355,8 @@ class SpotifyLoginFlowTest
         useLogin();
         SpotifyLoginListener listener = listener();
 
-        listener.startup();
-        listener.startup();
+        listener.startup(jda);
+        listener.startup(jda);
 
         assertOneLoginDm();
         assertTrue(tokenRequests.isEmpty());
@@ -359,7 +369,7 @@ class SpotifyLoginFlowTest
         writeCookie("  \n");
         useLogin();
 
-        listener().startup();
+        listener().startup(jda);
 
         assertOneLoginDm();
     }
@@ -371,7 +381,7 @@ class SpotifyLoginFlowTest
         writeCookie(COOKIE);
         SpotifyLogin login = useLogin();
 
-        listener().startup();
+        listener().startup(jda);
 
         assertEquals(1, tokenRequests.size(), "the cookie is checked at startup");
         assertEquals(State.OK, login.state());
@@ -386,7 +396,7 @@ class SpotifyLoginFlowTest
         tokenHandler = request -> new MockResponse().setResponseCode(401);
         SpotifyLogin login = useLogin();
 
-        listener().startup();
+        listener().startup(jda);
 
         assertEquals(State.COOKIE_REJECTED, login.state());
         assertOneLoginDm();
@@ -400,7 +410,7 @@ class SpotifyLoginFlowTest
         tokenHandler = request -> new MockResponse().setResponseCode(500);
         SpotifyLogin login = useLogin();
 
-        listener().startup();
+        listener().startup(jda);
 
         assertEquals(State.OK, login.state());
         assertTrue(dms.isEmpty());
@@ -414,13 +424,11 @@ class SpotifyLoginFlowTest
         tokenHandler = request -> json("token-response-totp-expired.json");
         SpotifyLogin login = useLogin();
 
-        listener().startup();
+        listener().startup(jda);
 
         assertEquals(State.SECRET_OUTDATED, login.state());
         assertTrue(dms.isEmpty());
-        assertTrue(logs.list.stream().anyMatch(e -> e.getFormattedMessage().equals(
-                "Spotify login needs updated Spotify values (turn on playback.spotify.autoUpdate or update the bot); "
-                        + "the cookie is fine.")));
+        assertEquals(List.of(SECRET_OUTDATED_LOG), warnings());
     }
 
     @Test
@@ -430,10 +438,10 @@ class SpotifyLoginFlowTest
         when(config.isSpotifyLoginEnabled()).thenReturn(false);
         when(spotify.login()).thenReturn(SpotifyLogin.disabled());
 
-        listener().startup();
+        listener().startup(jda);
 
         assertTrue(dms.isEmpty());
-        verifyNoInteractions(bot.getJDA());
+        verifyNoInteractions(jda);
     }
 
     @Test
@@ -443,10 +451,10 @@ class SpotifyLoginFlowTest
         when(config.isSpotifyEnabled()).thenReturn(false);
         when(bot.getSpotify()).thenReturn(null);
 
-        listener().startup();
+        listener().startup(jda);
 
         assertTrue(dms.isEmpty());
-        verifyNoInteractions(bot.getJDA());
+        verifyNoInteractions(jda);
     }
 
     @Test
@@ -455,7 +463,7 @@ class SpotifyLoginFlowTest
     {
         writeCookie(COOKIE);
         SpotifyLogin login = useLogin();
-        listener().startup();
+        listener().startup(jda);
         assertTrue(dms.isEmpty());
 
         tokenHandler = request -> new MockResponse().setResponseCode(401);
@@ -480,7 +488,7 @@ class SpotifyLoginFlowTest
         writeCookie(COOKIE);
         tokenHandler = request -> new MockResponse().setResponseCode(401);
         SpotifyLogin login = useLogin();
-        listener().startup();
+        listener().startup(jda);
         assertEquals(1, dms.size());
 
         tokenHandler = request -> json("token-response.json");
@@ -502,7 +510,7 @@ class SpotifyLoginFlowTest
     void rejectedAfterNoCookieDmsAgain() throws Exception
     {
         SpotifyLogin login = useLogin();
-        listener().startup();
+        listener().startup(jda);
         assertEquals(1, dms.size());
 
         writeCookie(COOKIE);
@@ -515,6 +523,31 @@ class SpotifyLoginFlowTest
 
         assertEquals(State.COOKIE_REJECTED, login.state());
         assertEquals(2, dms.size());
+    }
+
+    @Test
+    @DisplayName("the DM goes through the JDA startup() was given, even before Bot has one")
+    void dmUsesStartupJda()
+    {
+        useLogin();
+
+        listener().startup(jda);
+
+        assertOneLoginDm();
+        verify(bot, never()).getJDA();
+    }
+
+    @Test
+    @DisplayName("with no JDA at all the DM is skipped with a warning, not an error")
+    void noJdaWarns()
+    {
+        useLogin();
+
+        listener().startup(null);
+
+        assertTrue(dms.isEmpty());
+        assertEquals(1, warnings().size(), warnings().toString());
+        assertTrue(warnings().get(0).startsWith("Could not DM the bot owner about the Spotify login"), warnings().get(0));
     }
 
     // ---- button ----
@@ -630,8 +663,7 @@ class SpotifyLoginFlowTest
 
         assertEquals(List.of(notAccepted("Spotify's login values are out of date")), submission.replies);
         assertFalse(Files.exists(cookieFile));
-        assertTrue(logs.list.stream().anyMatch(e -> e.getFormattedMessage().startsWith(
-                "Spotify login needs updated Spotify values")));
+        assertEquals(List.of(SECRET_OUTDATED_LOG), warnings());
     }
 
     @Test
@@ -657,6 +689,49 @@ class SpotifyLoginFlowTest
         Submission submission = submit(OWNER, COOKIE);
 
         assertEquals(List.of(notAccepted("couldn't save the file")), submission.replies);
+    }
+
+    @Test
+    @DisplayName("Spotify rate-limiting saves nothing and says so")
+    void rateLimitedNotSaved()
+    {
+        useLogin();
+        tokenHandler = request -> new MockResponse().setResponseCode(429);
+
+        Submission submission = submit(OWNER, COOKIE);
+
+        assertEquals(List.of(notAccepted("Spotify is rate-limiting the bot, try again in a minute")), submission.replies);
+        assertFalse(Files.exists(cookieFile));
+    }
+
+    @Test
+    @DisplayName("an answer Spotify's login can't read saves nothing and says so")
+    void unexpectedAnswerNotSaved()
+    {
+        useLogin();
+        tokenHandler = request -> new MockResponse().setBody("not json");
+
+        Submission submission = submit(OWNER, COOKIE);
+
+        assertEquals(List.of(notAccepted("Spotify gave an unexpected answer")), submission.replies);
+        assertFalse(Files.exists(cookieFile));
+    }
+
+    @Test
+    @DisplayName("a form submitted while the bot shuts down gets a fixed answer, not silence")
+    void submittedWhileShuttingDown()
+    {
+        useLogin();
+        SpotifyLoginListener listener = new SpotifyLoginListener(bot);
+        listener.shutdown();
+        Submission submission = new Submission("spotify_login_modal", OWNER, COOKIE);
+
+        listener.onModalInteraction(submission.event);
+
+        verify(submission.event).deferReply(true);
+        assertEquals(List.of("The bot is shutting down, try again later."), submission.replies);
+        assertTrue(tokenRequests.isEmpty());
+        assertFalse(Files.exists(cookieFile));
     }
 
     @Test
@@ -760,6 +835,42 @@ class SpotifyLoginFlowTest
         ArgumentCaptor<Modal> modal = ArgumentCaptor.forClass(Modal.class);
         verify(event).replyModal(modal.capture());
         assertEquals("spotify_login_modal", modal.getValue().getId());
+    }
+
+    /** Exposes the owner check {@code OwnerSlashCommand.execute} runs before the subcommand. */
+    private static final class ExposedLogin extends SpotifyLoginSlashCmd.Login
+    {
+        ExposedLogin(Bot bot)
+        {
+            super(bot);
+        }
+
+        void invoke(SlashCommandEvent event)
+        {
+            execute(event);
+        }
+    }
+
+    @Test
+    @DisplayName("/spotify login by someone else is refused by the owner check and opens no form")
+    void slashLoginByStrangerRefused()
+    {
+        useLogin();
+        SlashCommandEvent event = mock(SlashCommandEvent.class);
+        User stranger = user(STRANGER);
+        when(event.getUser()).thenReturn(stranger);
+        CommandClient client = mock(CommandClient.class);
+        when(client.getOwnerId()).thenReturn(Long.toString(OWNER));
+        when(client.getError()).thenReturn("x");
+        when(event.getClient()).thenReturn(client);
+        ReplyCallbackAction reply = mock(ReplyCallbackAction.class, RETURNS_SELF);
+        when(event.reply(anyString())).thenReturn(reply);
+
+        new ExposedLogin(bot).invoke(event);
+
+        verify(event).reply("x Only the bot owner can use this command!");
+        verify(reply).setEphemeral(true);
+        verify(event, never()).replyModal(any(Modal.class));
     }
 
     @Test

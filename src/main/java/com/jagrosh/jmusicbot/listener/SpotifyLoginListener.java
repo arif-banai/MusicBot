@@ -17,6 +17,9 @@ package com.jagrosh.jmusicbot.listener;
 
 import java.io.IOException;
 import java.util.concurrent.Executor;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 import com.jagrosh.jmusicbot.Bot;
@@ -51,7 +54,7 @@ import org.slf4j.LoggerFactory;
 /**
  * The owner's Spotify login, when {@code playback.spotify.login} is on:
  * <ul>
- *     <li>At startup ({@link #startup()}), checks the saved cookie and DMs the owner
+ *     <li>At startup ({@link #startup(JDA)}), checks the saved cookie and DMs the owner
  *         {@link #DM_TEXT} with a "Log in to Spotify" button if there is none or Spotify rejects
  *         it. While running, a cookie Spotify starts rejecting DMs the owner once more.</li>
  *     <li>The button ({@code spotify_login}) and {@code /spotify login} open a popup form
@@ -61,8 +64,8 @@ import org.slf4j.LoggerFactory;
  *
  * <p>Only the bot owner can open or submit the form. The cookie is never logged, echoed back or
  * put in a reply: the replies are fixed text. Spotify is contacted off the JDA event thread, on
- * the bot's worker thread. With Spotify or its login off this does nothing: no DM, and a stale
- * button or form gets a short "login is off" reply.
+ * this listener's own worker thread ({@link #shutdown()} stops it). With Spotify or its login off
+ * this does nothing: no DM, and a stale button or form gets a short "login is off" reply.
  *
  * @author Arif Banai (arif-banai)
  */
@@ -78,8 +81,7 @@ public class SpotifyLoginListener extends ListenerAdapter
     public static final String LOGGED_IN = "Logged in. Private Spotify playlists and Liked Songs now work.";
     public static final String NOT_OWNER = "Only the bot owner can log in to Spotify.";
     public static final String LOGIN_OFF = "Spotify login is off on this bot.";
-    public static final String SECRET_OUTDATED_LOG = "Spotify login needs updated Spotify values "
-            + "(turn on playback.spotify.autoUpdate or update the bot); the cookie is fine.";
+    public static final String SHUTTING_DOWN = "The bot is shutting down, try again later.";
 
     static final String REASON_REJECTED = "the cookie was rejected";
     static final String REASON_OUTDATED = "Spotify's login values are out of date";
@@ -96,7 +98,14 @@ public class SpotifyLoginListener extends ListenerAdapter
 
     private final Bot bot;
     private final Executor worker;
+    /** The worker, if this listener made it (and so stops it); {@code null} for one passed in. */
+    @Nullable
+    private final ExecutorService ownWorker;
     private final AtomicBoolean started = new AtomicBoolean();
+
+    /** The JDA the bot became ready with; DMs go through it. */
+    @Nullable
+    private volatile JDA jda;
 
     /** Guards {@link #remindedAbout}. */
     private final Object reminderLock = new Object();
@@ -110,20 +119,44 @@ public class SpotifyLoginListener extends ListenerAdapter
     private State remindedAbout;
 
     /**
-     * Contacts Spotify and sends DMs on the bot's thread pool.
+     * Contacts Spotify on its own daemon thread ({@code spotify-login}), started on first use.
      */
     public SpotifyLoginListener(Bot bot)
     {
-        this(bot, task -> bot.getThreadpool().execute(task));
+        this(bot, Executors.newSingleThreadExecutor(task ->
+        {
+            Thread thread = new Thread(task, "spotify-login");
+            thread.setDaemon(true);
+            return thread;
+        }));
+    }
+
+    private SpotifyLoginListener(Bot bot, ExecutorService ownWorker)
+    {
+        this.bot = bot;
+        this.worker = ownWorker;
+        this.ownWorker = ownWorker;
     }
 
     /**
-     * @param worker runs the startup check and form submissions; tests pass one that runs inline
+     * @param worker runs the startup check and form submissions; tests pass one that runs inline.
+     *        Not stopped by {@link #shutdown()}.
      */
     public SpotifyLoginListener(Bot bot, Executor worker)
     {
         this.bot = bot;
         this.worker = worker;
+        this.ownWorker = null;
+    }
+
+    /**
+     * Stops the worker thread this listener made; a form submitted afterwards is answered with
+     * {@link #SHUTTING_DOWN}.
+     */
+    public void shutdown()
+    {
+        if (ownWorker != null)
+            ownWorker.shutdownNow();
     }
 
     // ---- startup and state changes ----
@@ -132,14 +165,24 @@ public class SpotifyLoginListener extends ListenerAdapter
      * Called once the bot is connected: watches the login for state changes, then (on the worker)
      * checks the saved cookie with Spotify and DMs the owner if there is no cookie or Spotify
      * rejects it. Does nothing after the first call, or with Spotify or its login off.
+     *
+     * @param jda the ready event's JDA, used for the DMs ({@link Bot#getJDA()} may not be set yet)
      */
-    public void startup()
+    public void startup(@Nullable JDA jda)
     {
         SpotifyLogin login = activeLogin(bot);
         if (login == null || !started.compareAndSet(false, true))
             return;
+        this.jda = jda;
         login.setStateListener(this::onStateChange);
-        worker.execute(() -> checkAtStartup(login));
+        try
+        {
+            worker.execute(() -> checkAtStartup(login));
+        }
+        catch (RejectedExecutionException e)
+        {
+            LOGGER.debug("Skipped the Spotify login check: the bot is shutting down");
+        }
     }
 
     private void checkAtStartup(SpotifyLogin login)
@@ -174,12 +217,11 @@ public class SpotifyLoginListener extends ListenerAdapter
             remindOwner(state);
             return;
         }
+        // SECRET_OUTDATED needs new values, not a new cookie: SpotifyLogin logs that, no DM.
         synchronized (reminderLock)
         {
             remindedAbout = null;
         }
-        if (state == State.SECRET_OUTDATED)
-            LOGGER.warn(SECRET_OUTDATED_LOG);
     }
 
     /**
@@ -190,9 +232,12 @@ public class SpotifyLoginListener extends ListenerAdapter
      */
     private void remindOwner(State reason)
     {
-        JDA jda = bot.getJDA();
+        JDA jda = this.jda != null ? this.jda : bot.getJDA();
         if (jda == null)
+        {
+            LOGGER.warn("Could not DM the bot owner about the Spotify login (not connected to Discord)");
             return;
+        }
         synchronized (reminderLock)
         {
             if (remindedAbout == reason)
@@ -283,7 +328,14 @@ public class SpotifyLoginListener extends ListenerAdapter
         // The exchange can take a few seconds: acknowledge now, answer from the worker.
         event.deferReply(true).queue(null, error -> { });
         InteractionHook hook = event.getHook();
-        worker.execute(() -> hook.editOriginal(tryCookie(login, cookie)).queue(null, error -> { }));
+        try
+        {
+            worker.execute(() -> hook.editOriginal(tryCookie(login, cookie)).queue(null, error -> { }));
+        }
+        catch (RejectedExecutionException e)
+        {
+            hook.editOriginal(SHUTTING_DOWN).queue(null, error -> { });
+        }
     }
 
     /**
@@ -303,11 +355,7 @@ public class SpotifyLoginListener extends ListenerAdapter
             {
                 case OK -> LOGGED_IN;
                 case COOKIE_REJECTED -> notAccepted(REASON_REJECTED);
-                case SECRET_OUTDATED ->
-                {
-                    LOGGER.warn(SECRET_OUTDATED_LOG);
-                    yield notAccepted(REASON_OUTDATED);
-                }
+                case SECRET_OUTDATED -> notAccepted(REASON_OUTDATED);
                 case OFF, NO_COOKIE -> LOGIN_OFF;
             };
         }

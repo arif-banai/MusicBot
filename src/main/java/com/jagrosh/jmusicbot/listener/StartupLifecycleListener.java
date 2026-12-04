@@ -117,7 +117,7 @@ public class StartupLifecycleListener extends ListenerAdapter {
         }
         // Spotify login: checks the saved cookie and DMs the owner if it's missing or rejected
         // (does nothing with Spotify or its login off)
-        spotifyLogin.startup();
+        spotifyLogin.startup(event.getJDA());
     }
 
     @Override
@@ -140,6 +140,7 @@ public class StartupLifecycleListener extends ListenerAdapter {
 
     @Override
     public void onShutdown(@NotNull ShutdownEvent event) {
+        spotifyLogin.shutdown();
         bot.shutdown();
     }
 
