@@ -495,6 +495,49 @@ class SpotifyPlaybackTest
     }
 
     @Nested
+    @DisplayName("Skip this song")
+    class SkipChosen
+    {
+        @Test
+        @DisplayName("Skip this song on a menu asked one song ahead hands the queued song to the skip handler")
+        void skipAheadRemovesQueuedSong()
+        {
+            resolves(SONG, CompletableFuture.completedFuture(unsure()));
+            SpotifyPlayback playback = playback(menu, true, Duration.ofSeconds(30));
+            List<SpotifyAudioTrack> skipped = new CopyOnWriteArrayList<>();
+            playback.setOnSkipChosen(skipped::add);
+            SpotifyAudioTrack head = queued(SONG);
+
+            playback.prefetch(head);
+            menu.opened.get(0).answer.complete(Optional.empty());
+
+            assertEquals(List.of(head), skipped);
+            assertTrue(playback.readyPick(head).isEmpty());
+            assertTrue(posts.isEmpty());
+        }
+
+        @Test
+        @DisplayName("Skip this song landing after the song was pulled for its turn skips it quietly, without asking again")
+        void skipAfterPulledSkipsQuietly()
+        {
+            resolves(SONG, CompletableFuture.completedFuture(unsure()));
+            SpotifyPlayback playback = playback(menu, true, Duration.ofSeconds(30));
+            List<SpotifyAudioTrack> skipped = new CopyOnWriteArrayList<>();
+            playback.setOnSkipChosen(skipped::add);
+            SpotifyAudioTrack head = queued(SONG);
+            playback.prefetch(head);
+            CompletableFuture<AudioTrack> pick = playback.pickNow(head, false); // pulled; no song played meanwhile
+
+            menu.opened.get(0).answer.complete(Optional.empty()); // Skip this song lands at its turn
+
+            assertEquals("Skipped Song.", failureMessage(pick));
+            assertTrue(posts.isEmpty());
+            assertEquals(1, menu.opened.size(), "never asked again");
+            verify(resolver, times(1)).resolve(SONG);
+        }
+    }
+
+    @Nested
     @DisplayName("Display and metadata")
     class Display
     {
@@ -581,6 +624,10 @@ class SpotifyPlaybackTest
 
         final List<Opened> opened = new CopyOnWriteArrayList<>();
         final List<String> closed = new CopyOnWriteArrayList<>();
+        /** "open" and "close:<reason>", in order. */
+        final List<String> events = new CopyOnWriteArrayList<>();
+        /** Runs once, inside the next open, before the menu counts as posted. */
+        volatile Runnable beforeOpen;
 
         @Override
         public CompletableFuture<Optional<AudioTrack>> open(long guildId, long channelId, long requesterId,
@@ -588,7 +635,12 @@ class SpotifyPlaybackTest
                                                             Duration deadline)
         {
             assertEquals(GUILD_ID, guildId);
+            Runnable hook = beforeOpen;
+            beforeOpen = null;
+            if (hook != null)
+                hook.run();
             CompletableFuture<Optional<AudioTrack>> answer = new CompletableFuture<>();
+            events.add("open");
             opened.add(new Opened(channelId, requesterId, song, deadline, answer));
             return answer;
         }
@@ -596,6 +648,7 @@ class SpotifyPlaybackTest
         @Override
         public void close(long guildId, String reason)
         {
+            events.add("close:" + reason);
             closed.add(reason);
         }
     }

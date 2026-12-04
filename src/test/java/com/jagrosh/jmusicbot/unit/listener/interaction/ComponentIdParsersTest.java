@@ -372,4 +372,46 @@ class ComponentIdParsersTest
         assertTrue(ComponentIdParsers.parseLibTokenArg("").isEmpty());
         assertTrue(ComponentIdParsers.parseLibTokenArg("abc_notanumber").isEmpty());
     }
+    @Test
+    void spotifyPickMenuId_roundTrips()
+    {
+        String id = ComponentIdParsers.spotifyPickMenuId(123456789012345678L, 42L);
+        assertEquals("spotify_pick_123456789012345678_42", id);
+        var parsed = ComponentIdParsers.parseSpotifyPickMenuId(id);
+        assertTrue(parsed.isPresent());
+        assertEquals(123456789012345678L, parsed.get().guildId());
+        assertEquals(42L, parsed.get().promptId());
+        assertTrue(id.length() <= 100);
+    }
+
+    @Test
+    void parseSpotifyPickMenuId_garbage_returnsEmpty()
+    {
+        assertTrue(ComponentIdParsers.parseSpotifyPickMenuId(null).isEmpty());
+        assertTrue(ComponentIdParsers.parseSpotifyPickMenuId("").isEmpty());
+        assertTrue(ComponentIdParsers.parseSpotifyPickMenuId("spotify_pick_").isEmpty());
+        assertTrue(ComponentIdParsers.parseSpotifyPickMenuId("spotify_pick_12").isEmpty());
+        assertTrue(ComponentIdParsers.parseSpotifyPickMenuId("spotify_pick_12_").isEmpty());
+        assertTrue(ComponentIdParsers.parseSpotifyPickMenuId("spotify_pick_12_x").isEmpty());
+        assertTrue(ComponentIdParsers.parseSpotifyPickMenuId("spotify_pick_x_3").isEmpty());
+        assertTrue(ComponentIdParsers.parseSpotifyPickMenuId("spotify_pick_1_2_3").isEmpty());
+        assertTrue(ComponentIdParsers.parseSpotifyPickMenuId("ytdlp_pick_1_2").isEmpty());
+        assertTrue(ComponentIdParsers.parseSpotifyPickMenuId("queue_move_select_1_2_3").isEmpty());
+    }
+
+    @Test
+    void spotifyPickOptionValues_candidatesAndSkip()
+    {
+        assertEquals("c0", ComponentIdParsers.spotifyPickOptionValue(0));
+        assertEquals("c4", ComponentIdParsers.spotifyPickOptionValue(4));
+        assertEquals("skip", ComponentIdParsers.SPOTIFY_PICK_SKIP);
+        assertEquals(0, ComponentIdParsers.parseSpotifyPickOption("c0").orElseThrow());
+        assertEquals(4, ComponentIdParsers.parseSpotifyPickOption("c4").orElseThrow());
+        assertTrue(ComponentIdParsers.parseSpotifyPickOption("skip").isEmpty());
+        assertTrue(ComponentIdParsers.parseSpotifyPickOption("c").isEmpty());
+        assertTrue(ComponentIdParsers.parseSpotifyPickOption("c-1").isEmpty());
+        assertTrue(ComponentIdParsers.parseSpotifyPickOption("cx").isEmpty());
+        assertTrue(ComponentIdParsers.parseSpotifyPickOption("x1").isEmpty());
+        assertTrue(ComponentIdParsers.parseSpotifyPickOption(null).isEmpty());
+    }
 }

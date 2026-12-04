@@ -25,7 +25,7 @@ import org.jetbrains.annotations.Nullable;
  * playlists_{action}_{page}_{selectedIndex}_{userId}, queue_move_select_{fromPosition}_{page}_{userId},
  * history_save_{userId}, settings_{action}_{key}_{value?}_{userId}, settings_modal_{key}_{userId},
  * settings_entity_{key}_{userId}, np_{action}, ytdlp_{one|all}_{requesterId}_{videoId},
- * lib_{action}_{ownerUserId}[_{arg}], lib_searchmodal_{ownerUserId}.
+ * lib_{action}_{ownerUserId}[_{arg}], lib_searchmodal_{ownerUserId}, spotify_pick_{guildId}_{promptId}.
  */
 public final class ComponentIdParsers {
 
@@ -51,6 +51,11 @@ public final class ComponentIdParsers {
      * literally (before {@link #parseNowPlayingButtonId}, which rejects that) rather than parsed.
      */
     public static final String NOW_PLAYING_YTDLP_SAVE = "np_ytdlp_save";
+    /** Prefix of the Spotify "pick a match" select menus: {@code spotify_pick_{guildId}_{promptId}}. */
+    public static final String SPOTIFY_PICK_PREFIX = "spotify_pick_";
+    /** The Spotify pick menu's "Skip this song" option value. */
+    public static final String SPOTIFY_PICK_SKIP = "skip";
+    private static final String SPOTIFY_PICK_CANDIDATE = "c";
 
     private ComponentIdParsers() {
     }
@@ -150,6 +155,58 @@ public final class ComponentIdParsers {
 
     /** A {@code /library panel} component-ID argument: a token, and an optional index (or signed delta). */
     public record LibTokenArg(String token, @Nullable Integer index) {
+    }
+
+    /**
+     * Parsed Spotify "pick a match" select-menu ID: the guild, and the id of the menu within it
+     * (each menu posted gets a new one, so a selection on an older menu is recognised as expired).
+     */
+    public record SpotifyPickMenuId(long guildId, long promptId) {
+    }
+
+    /** Builds a Spotify pick menu ID: {@code spotify_pick_{guildId}_{promptId}}. */
+    public static String spotifyPickMenuId(long guildId, long promptId) {
+        return SPOTIFY_PICK_PREFIX + guildId + "_" + promptId;
+    }
+
+    /** Parses a Spotify pick menu ID. Expected format: {@code spotify_pick_{guildId}_{promptId}}. */
+    public static Optional<SpotifyPickMenuId> parseSpotifyPickMenuId(@Nullable String componentId) {
+        if (componentId == null || !componentId.startsWith(SPOTIFY_PICK_PREFIX)) {
+            return Optional.empty();
+        }
+        String[] parts = componentId.substring(SPOTIFY_PICK_PREFIX.length()).split("_", -1);
+        if (parts.length != 2) {
+            return Optional.empty();
+        }
+        try {
+            return Optional.of(new SpotifyPickMenuId(Long.parseLong(parts[0]), Long.parseLong(parts[1])));
+        } catch (NumberFormatException e) {
+            return Optional.empty();
+        }
+    }
+
+    /** The Spotify pick menu option value for candidate {@code index}: {@code c0}, {@code c1}, … */
+    public static String spotifyPickOptionValue(int index) {
+        return SPOTIFY_PICK_CANDIDATE + index;
+    }
+
+    /**
+     * The candidate index of a Spotify pick menu option value ({@code c0} → 0). Empty for
+     * {@link #SPOTIFY_PICK_SKIP} and anything else that isn't a candidate.
+     */
+    public static Optional<Integer> parseSpotifyPickOption(@Nullable String value) {
+        if (value == null || !value.startsWith(SPOTIFY_PICK_CANDIDATE)) {
+            return Optional.empty();
+        }
+        String digits = value.substring(SPOTIFY_PICK_CANDIDATE.length());
+        if (digits.isEmpty() || !digits.chars().allMatch(Character::isDigit)) {
+            return Optional.empty();
+        }
+        try {
+            return Optional.of(Integer.parseInt(digits));
+        } catch (NumberFormatException e) {
+            return Optional.empty();
+        }
     }
 
     /**

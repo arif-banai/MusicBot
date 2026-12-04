@@ -39,6 +39,7 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
+import java.util.function.Consumer;
 
 /**
  * Picks the YouTube video for each queued Spotify song in one guild (spec section 3).
@@ -61,6 +62,8 @@ import java.util.concurrent.TimeUnit;
  *
  * <p>The "pick a match" menu is reached through {@link SpotifyMatchMenu}. Without one (or with
  * {@code askWhenUnsure} off, or no request channel), an unsure match is skipped like a missing one.
+ * "Skip this song" on a menu asked one song ahead hands the still-queued song to the
+ * {@linkplain #setOnSkipChosen skip handler}, which removes it from the queue.
  *
  * <p>Thread safety: called from JDA threads, lavaplayer's event thread and the resolver's threads.
  * State is guarded by this object's monitor, and nothing calls out (menu, notifier, futures) while
@@ -104,6 +107,8 @@ public class SpotifyPlayback
     private Lookup ahead;
     /** The song whose turn it is, while its pick is pending. Guarded by this. */
     private Turn turn;
+    /** Removes a song from the queue when "Skip this song" is picked one song ahead. */
+    private volatile Consumer<SpotifyAudioTrack> onSkipChosen = track -> { };
 
     /** One song's search, and the menu opened for it if any. Fields guarded by the outer monitor. */
     private static final class Lookup
@@ -173,8 +178,7 @@ public class SpotifyPlayback
         SpotifyService spotify = bot.getSpotify();
         if (spotify == null)
             return null;
-        // Task 10 passes the pick-a-match menu here; until then unsure matches are skipped.
-        return new SpotifyPlayback(guildId, spotify.resolver(), null, channelNotifier(bot, guildId),
+        return new SpotifyPlayback(guildId, spotify.resolver(), spotify.prompts(), channelNotifier(bot, guildId),
                 bot.getConfig().isSpotifyAskWhenUnsure());
     }
 
@@ -203,6 +207,16 @@ public class SpotifyPlayback
                 LOGGER.debug("Spotify: couldn't post in channel {}: {}", channelId, ex.toString());
             }
         };
+    }
+
+    /**
+     * Sets what happens to a queued song when "Skip this song" is picked on its menu before its
+     * turn: the guild's player removes it from the queue (if it is still there; at its turn the
+     * song is skipped anyway). Called outside this object's monitor, on the thread that answered.
+     */
+    public void setOnSkipChosen(Consumer<SpotifyAudioTrack> handler)
+    {
+        this.onSkipChosen = handler == null ? track -> { } : handler;
     }
 
     /**
@@ -530,8 +544,22 @@ public class SpotifyPlayback
                 return;
             }
             if (choice != null && choice.isPresent())
+            {
                 remember(song, choice.get());
-            reserved.complete(choice == null ? Optional.empty() : choice);
+                reserved.complete(choice);
+                return;
+            }
+            reserved.complete(Optional.empty());
+            // "Skip this song": at its turn the turn fails quietly (onAnswered); one song ahead the
+            // song is still queued, so it is removed. The handler ignores a song no longer queued.
+            try
+            {
+                onSkipChosen.accept(lookup.track);
+            }
+            catch (RuntimeException ex)
+            {
+                LOGGER.debug("Spotify: couldn't remove the skipped song {}: {}", song.id(), ex.toString());
+            }
         });
         boolean droppedMeanwhile;
         synchronized (this)

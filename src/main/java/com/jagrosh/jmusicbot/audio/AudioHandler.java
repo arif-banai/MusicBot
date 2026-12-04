@@ -195,6 +195,7 @@ public class AudioHandler extends AudioEventAdapter implements AudioSendHandler
         {
             LOGGER.debug("Added track to front of queue: {}", qtrack.getTrack().getInfo().title);
             queue.addAt(0, qtrack);
+            onQueueChanged(); // the song that was next no longer is
             return 0;
         }
     }
@@ -518,8 +519,54 @@ public class AudioHandler extends AudioEventAdapter implements AudioSendHandler
         synchronized (spotifyInitLock)
         {
             if (spotifyPlayback == null)
-                spotifyPlayback = SpotifyPlayback.create(manager.getBot(), guildId);
+            {
+                SpotifyPlayback created = SpotifyPlayback.create(manager.getBot(), guildId);
+                if (created != null)
+                    created.setOnSkipChosen(this::removeSkippedSpotifySong);
+                spotifyPlayback = created;
+            }
             return spotifyPlayback;
+        }
+    }
+
+    /**
+     * Call after queued songs were removed or reordered without a song starting (remove, move,
+     * shuffle, play next): Spotify drops the pick, and closes the menu, of a song that is no longer
+     * next, and picks the new next song one song ahead. Does nothing while a Spotify song waits
+     * for its own pick (its pick's start does this, as {@code onTrackStart} does), so a second
+     * pick-a-match menu is never opened beside that song's menu.
+     */
+    public void onQueueChanged()
+    {
+        if (audioPlayer.getPlayingTrack() instanceof SpotifyAudioTrack)
+            return;
+        prefetchSpotify();
+    }
+
+    /**
+     * "Skip this song" was picked on a Spotify song's menu before its turn: removes that queued
+     * song (this exact track, if it is still queued) and moves the one-song-ahead pick on.
+     */
+    private void removeSkippedSpotifySong(SpotifyAudioTrack track)
+    {
+        boolean removed = false;
+        synchronized (replacementLock)
+        {
+            List<QueuedTrack> queued = queue.getList();
+            for (int i = 0; i < queued.size(); i++)
+            {
+                if (queued.get(i).getTrack() == track)
+                {
+                    queue.remove(i);
+                    removed = true;
+                    break;
+                }
+            }
+        }
+        if (removed)
+        {
+            LOGGER.debug("Spotify: removed skipped song {} from the queue", track.getIdentifier());
+            onQueueChanged();
         }
     }
 

@@ -1915,6 +1915,106 @@ public class AudioHandlerTest extends TestBase {
             }
         }
 
+        // ---- Task 10: pick-a-match menu and queue changes ----
+
+        private com.jagrosh.jmusicbot.audio.spotify.SpotifyMatchPrompt menu()
+        {
+            com.jagrosh.jmusicbot.audio.spotify.SpotifyMatchPrompt prompt =
+                    mock(com.jagrosh.jmusicbot.audio.spotify.SpotifyMatchPrompt.class);
+            when(bot.getSpotify().prompts()).thenReturn(prompt);
+            return prompt;
+        }
+
+        private com.jagrosh.jmusicbot.audio.spotify.SpotifyMatchResolver.Unsure unsure()
+        {
+            return new com.jagrosh.jmusicbot.audio.spotify.SpotifyMatchResolver.Unsure(List.of(
+                    new com.jagrosh.jmusicbot.audio.spotify.SpotifyMatchResolver.Candidate(video("cand0000000"), 0.8, null)));
+        }
+
+        @Test
+        @DisplayName("menuClosedWhenSongNoLongerNext: removing the next song closes its menu and searches the new next song")
+        void menuClosedWhenSongNoLongerNext()
+        {
+            com.jagrosh.jmusicbot.audio.spotify.SpotifyMatchPrompt prompt = menu();
+            when(prompt.open(anyLong(), anyLong(), anyLong(), any(), any(), any())).thenReturn(new CompletableFuture<>());
+            CompletableFuture<Resolution> songUnsure = CompletableFuture.completedFuture(unsure());
+            when(resolver.resolve(song)).thenReturn(songUnsure);
+            when(resolver.resolve(other)).thenReturn(new CompletableFuture<>());
+            FakeSourceTrack current = playingWithQueued(queued(song), queued(other));
+            audioHandler.onTrackStart(audioPlayer, current);
+            verify(prompt).open(eq(GUILD_ID), eq(CHANNEL_ID), eq(OWNER_ID), eq(song), any(), isNull());
+
+            audioHandler.getQueue().remove(0);
+            audioHandler.onQueueChanged();
+
+            verify(prompt).close(GUILD_ID, "This song isn't next any more.");
+            verify(resolver).resolve(other);
+        }
+
+        @Test
+        @DisplayName("play next in front of a song with an open menu closes that menu")
+        void playNextClosesStaleMenu()
+        {
+            com.jagrosh.jmusicbot.audio.spotify.SpotifyMatchPrompt prompt = menu();
+            when(prompt.open(anyLong(), anyLong(), anyLong(), any(), any(), any())).thenReturn(new CompletableFuture<>());
+            CompletableFuture<Resolution> songUnsure = CompletableFuture.completedFuture(unsure());
+            when(resolver.resolve(song)).thenReturn(songUnsure);
+            FakeSourceTrack current = playingWithQueued(queued(song));
+            audioHandler.onTrackStart(audioPlayer, current);
+
+            FakeSourceTrack front = video("frontVideo0");
+            front.setUserData(requestMetadata());
+            audioHandler.addTrackToFront(new QueuedTrack(front, requestMetadata()));
+
+            verify(prompt).close(GUILD_ID, "This song isn't next any more.");
+        }
+
+        @Test
+        @DisplayName("a queue change while a Spotify song waits for its pick searches nothing more (one menu per guild)")
+        void queueChangeDuringPlaceholderTurnSearchesNothing()
+        {
+            com.jagrosh.jmusicbot.audio.spotify.SpotifyMatchPrompt prompt = menu();
+            when(prompt.open(anyLong(), anyLong(), anyLong(), any(), any(), any())).thenReturn(new CompletableFuture<>());
+            CompletableFuture<Resolution> songUnsure = CompletableFuture.completedFuture(unsure());
+            when(resolver.resolve(song)).thenReturn(songUnsure);
+            CompletableFuture<Resolution> otherUnsure = CompletableFuture.completedFuture(unsure());
+            when(resolver.resolve(other)).thenReturn(otherUnsure);
+            QueuedTrack q = queued(song);
+            audioHandler.addTrack(q); // asked at its turn: the menu has a deadline
+            when(audioPlayer.getPlayingTrack()).thenReturn(q.getTrack());
+            audioHandler.addTrack(queued(other));
+            audioHandler.addTrack(queued(other));
+
+            audioHandler.getQueue().remove(1);
+            audioHandler.onQueueChanged();
+
+            verify(resolver, never()).resolve(other);
+            verify(prompt, times(1)).open(anyLong(), anyLong(), anyLong(), any(), any(), any());
+            verify(prompt, never()).close(anyLong(), anyString());
+        }
+
+        @Test
+        @DisplayName("Skip this song on a menu asked one song ahead removes that song from the queue")
+        void skipChosenAheadRemovesFromQueue()
+        {
+            com.jagrosh.jmusicbot.audio.spotify.SpotifyMatchPrompt prompt = menu();
+            CompletableFuture<Optional<AudioTrack>> answer = new CompletableFuture<>();
+            when(prompt.open(anyLong(), anyLong(), anyLong(), any(), any(), any())).thenReturn(answer);
+            CompletableFuture<Resolution> songUnsure = CompletableFuture.completedFuture(unsure());
+            when(resolver.resolve(song)).thenReturn(songUnsure);
+            when(resolver.resolve(other)).thenReturn(new CompletableFuture<>());
+            QueuedTrack skipMe = queued(song);
+            FakeSourceTrack current = playingWithQueued(skipMe, queued(other));
+            audioHandler.onTrackStart(audioPlayer, current);
+
+            answer.complete(Optional.empty());
+
+            assertEquals(1, audioHandler.getQueue().size());
+            assertEquals("Other", audioHandler.getQueue().get(0).getTrack().getInfo().title);
+            verify(resolver).resolve(other); // the new next song is searched
+            verify(audioPlayer, never()).stopTrack();
+        }
+
         private AudioTrack pollUntil(AudioPlayer player, java.util.function.Predicate<AudioTrack> done) throws Exception
         {
             long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);

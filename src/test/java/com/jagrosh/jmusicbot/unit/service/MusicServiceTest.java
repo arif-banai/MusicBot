@@ -701,6 +701,7 @@ public class MusicServiceTest
 
             // Then
             verify(fixture.getQueue()).shuffle(0);
+            verify(fixture.getAudioHandler()).onQueueChanged();
             output.assertSuccessMessageContains("Shuffled 10 tracks");
         }
 
@@ -732,6 +733,7 @@ public class MusicServiceTest
             // Then
             assertEquals(5, count);
             verify(fixture.getQueue()).shuffle(USER_ID);
+            verify(fixture.getAudioHandler()).onQueueChanged();
         }
     }
 
@@ -963,6 +965,7 @@ public class MusicServiceTest
 
             // Then
             verify(fixture.getQueue()).remove(1);
+            verify(fixture.getAudioHandler()).onQueueChanged();
             output.assertSuccessMessageContains("Removed");
         }
 
@@ -986,6 +989,7 @@ public class MusicServiceTest
 
             // Then
             verify(fixture.getQueue()).remove(1);
+            verify(fixture.getAudioHandler()).onQueueChanged();
             output.assertSuccessMessageContains("Removed");
         }
 
@@ -1039,6 +1043,7 @@ public class MusicServiceTest
 
             // Then
             verify(fixture.getQueue()).removeAll(USER_ID);
+            verify(fixture.getAudioHandler()).onQueueChanged();
             output.assertSuccessMessageContains("3 entries");
         }
 
@@ -1070,6 +1075,7 @@ public class MusicServiceTest
             // Then
             assertEquals(5, count);
             verify(fixture.getQueue()).removeAll(999999L);
+            verify(fixture.getAudioHandler()).onQueueChanged();
         }
 
         @Test
@@ -1091,6 +1097,7 @@ public class MusicServiceTest
 
             // Then
             verify(fixture.getQueue()).moveItem(1, 4);
+            verify(fixture.getAudioHandler()).onQueueChanged();
             output.assertSuccessMessageContains("Moved");
         }
 
@@ -1143,6 +1150,7 @@ public class MusicServiceTest
             // Then
             assertEquals("Test Song", title);
             verify(fixture.getQueue()).moveItem(1, 4);
+            verify(fixture.getAudioHandler()).onQueueChanged();
         }
 
         @Test

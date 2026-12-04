@@ -19,6 +19,7 @@ import com.jagrosh.jmusicbot.Bot;
 import com.jagrosh.jmusicbot.BotConfig;
 import com.jagrosh.jmusicbot.utils.OtherUtil;
 import com.sedmelluq.discord.lavaplayer.player.AudioPlayerManager;
+import org.jetbrains.annotations.Nullable;
 
 import java.nio.file.Path;
 
@@ -31,8 +32,8 @@ import java.nio.file.Path;
  * {@code spotify-matches.json} and whether {@code spotifycookie.txt} exists); it makes no network
  * call and starts no thread.
  *
- * <p>Later parts of Spotify support add their pieces here: the "pick a match" menus and the values
- * auto-updater (which {@link #shutdown()} will stop).
+ * <p>Later parts of Spotify support add their pieces here: the values auto-updater (which
+ * {@link #shutdown()} will stop).
  *
  * @author Arif Banai (arif-banai)
  */
@@ -47,6 +48,17 @@ public class SpotifyService
     private final SpotifyApiClient client;
     private final SpotifyMatchStore matches;
     private final SpotifyMatchResolver resolver;
+    @Nullable
+    private final SpotifyMatchPrompt prompts;
+
+    /**
+     * A service without "pick a match" menus (unsure matches are skipped).
+     */
+    public SpotifyService(SpotifyWebValuesProvider values, SpotifyLogin login, SpotifyApiClient client,
+                          SpotifyMatchStore matches, SpotifyMatchResolver resolver)
+    {
+        this(values, login, client, matches, resolver, null);
+    }
 
     /**
      * @param values the web values in use
@@ -54,15 +66,17 @@ public class SpotifyService
      * @param client the API client, built on {@code values} and {@code login}
      * @param matches the saved picks
      * @param resolver the YouTube match resolver, built on {@code matches}
+     * @param prompts the "pick a match" menus, saving to {@code matches}; {@code null} for none
      */
     public SpotifyService(SpotifyWebValuesProvider values, SpotifyLogin login, SpotifyApiClient client,
-                          SpotifyMatchStore matches, SpotifyMatchResolver resolver)
+                          SpotifyMatchStore matches, SpotifyMatchResolver resolver, @Nullable SpotifyMatchPrompt prompts)
     {
         this.values = values;
         this.login = login;
         this.client = client;
         this.matches = matches;
         this.resolver = resolver;
+        this.prompts = prompts;
     }
 
     /**
@@ -72,7 +86,7 @@ public class SpotifyService
     public static SpotifyService create(Bot bot)
     {
         return create(bot.getConfig(), OtherUtil.getPath(VALUES_OVERRIDE_FILE), OtherUtil.getPath(COOKIE_FILE),
-                OtherUtil.getPath(MATCHES_FILE), bot.getPlayerManager());
+                OtherUtil.getPath(MATCHES_FILE), bot.getPlayerManager(), bot);
     }
 
     /**
@@ -86,13 +100,25 @@ public class SpotifyService
     public static SpotifyService create(BotConfig config, Path valuesOverrideFile, Path cookieFile, Path matchesFile,
                                         AudioPlayerManager players)
     {
+        return create(config, valuesOverrideFile, cookieFile, matchesFile, players, null);
+    }
+
+    /**
+     * As {@link #create(BotConfig, Path, Path, Path, AudioPlayerManager)}, with the "pick a match"
+     * menus posted through {@code bot} (none when it is {@code null}). The menus only reach Discord
+     * when one is posted, so {@code bot} may still be under construction.
+     */
+    public static SpotifyService create(BotConfig config, Path valuesOverrideFile, Path cookieFile, Path matchesFile,
+                                        AudioPlayerManager players, @Nullable Bot bot)
+    {
         SpotifyWebValuesProvider values = SpotifyWebValuesProvider.load(valuesOverrideFile);
         SpotifyLogin login = config.isSpotifyLoginEnabled()
                 ? new SpotifyLogin(cookieFile, values)
                 : SpotifyLogin.disabled();
         SpotifyApiClient client = new SpotifyApiClient(values, login, config.getSpotifyMaxTracks());
         SpotifyMatchStore matches = SpotifyMatchStore.load(matchesFile);
-        return new SpotifyService(values, login, client, matches, new SpotifyMatchResolver(players, matches));
+        return new SpotifyService(values, login, client, matches, new SpotifyMatchResolver(players, matches),
+                bot == null ? null : new SpotifyMatchPrompt(bot, matches));
     }
 
     public SpotifyWebValuesProvider values()
@@ -127,6 +153,14 @@ public class SpotifyService
     }
 
     /**
+     * @return the "pick a match" menus, or {@code null} if this service has none
+     */
+    public @Nullable SpotifyMatchPrompt prompts()
+    {
+        return prompts;
+    }
+
+    /**
      * @return whether the login is on and its last known state is {@link SpotifyLogin.State#OK}
      */
     public boolean isLoginWorking()
@@ -135,11 +169,13 @@ public class SpotifyService
     }
 
     /**
-     * Stops anything the service runs in the background: the resolver's search threads (and,
-     * later, the values auto-updater).
+     * Stops anything the service runs in the background: the open "pick a match" menus (each
+     * answered as closed), the resolver's search threads (and, later, the values auto-updater).
      */
     public void shutdown()
     {
+        if (prompts != null)
+            prompts.shutdown();
         resolver.shutdown();
     }
 }

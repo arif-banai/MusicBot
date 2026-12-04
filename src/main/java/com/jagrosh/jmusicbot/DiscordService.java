@@ -13,6 +13,7 @@ import com.jagrosh.jmusicbot.listener.PlaybackControlsListener;
 import com.jagrosh.jmusicbot.listener.QueueInteractionListener;
 import com.jagrosh.jmusicbot.listener.StartupLifecycleListener;
 import com.jagrosh.jmusicbot.listener.SettingsInteractionListener;
+import com.jagrosh.jmusicbot.listener.SpotifyPromptListener;
 import com.jagrosh.jmusicbot.listener.VoiceStateListener;
 import com.jagrosh.jmusicbot.listener.YtDlpPromptListener;
 import com.jagrosh.jmusicbot.utils.OtherUtil;
@@ -68,7 +69,8 @@ public class DiscordService {
                         new SettingsInteractionListener(bot),
                         new LibraryInteractionListener(bot),
                         new VoiceStateListener(bot),
-                        new YtDlpPromptListener(bot))
+                        new YtDlpPromptListener(bot),
+                        new SpotifyPromptListener(bot))
                 .setBulkDeleteSplittingEnabled(true)
                 .setAudioModuleConfig(
                         new AudioModuleConfig()
