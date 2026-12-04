@@ -17,8 +17,8 @@ package com.jagrosh.jmusicbot.unit.spotify;
 
 import com.jagrosh.jmusicbot.Bot;
 import com.jagrosh.jmusicbot.BotConfig;
-import com.jagrosh.jmusicbot.audio.spotify.SpotifyApiClient;
 import com.jagrosh.jmusicbot.audio.PlayerManager;
+import com.jagrosh.jmusicbot.audio.spotify.SpotifyApiClient;
 import com.jagrosh.jmusicbot.audio.spotify.SpotifyLogin;
 import com.jagrosh.jmusicbot.audio.spotify.SpotifyMatchResolver;
 import com.jagrosh.jmusicbot.audio.spotify.SpotifyMatchStore;
@@ -33,13 +33,14 @@ import org.junit.jupiter.api.io.TempDir;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
 /**
- * Tests {@link SpotifyService}: how {@code create} builds the login from the config, and what
- * {@code isLoginWorking} reports.
+ * Tests {@link SpotifyService}: how {@code create} builds the login, the saved picks and the
+ * resolver, what {@code isLoginWorking} reports, and what {@code shutdown} stops.
  *
  * @author Arif Banai (arif-banai)
  */
@@ -145,7 +146,7 @@ class SpotifyServiceTest
         SpotifyService service = create(dir, dir.resolve("spotifycookie.txt"));
         try
         {
-            assertEquals(java.util.Optional.of("dQw4w9WgXcQ"), service.matches().videoIdFor("4cOdK2wGLETKBW3PvgPWqT"));
+            assertEquals(Optional.of("dQw4w9WgXcQ"), service.matches().videoIdFor("4cOdK2wGLETKBW3PvgPWqT"));
             assertNotNull(service.resolver());
         }
         finally

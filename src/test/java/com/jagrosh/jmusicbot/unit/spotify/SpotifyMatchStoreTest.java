@@ -138,7 +138,7 @@ class SpotifyMatchStoreTest
     }
 
     @Test
-    @DisplayName("a corrupt file is ignored with one warning, and the next save replaces it")
+    @DisplayName("a corrupt file is copied aside and ignored with one warning; the next save doesn't touch the copy")
     void corruptFileIgnored() throws Exception
     {
         Path file = dir.resolve("spotify-matches.json");
@@ -159,9 +159,38 @@ class SpotifyMatchStoreTest
         }
 
         assertEquals(Optional.empty(), store.videoIdFor(SONG_A));
-        assertEquals(1, appender.list.stream().filter(e -> e.getLevel() == Level.WARN).count());
+        List<ILoggingEvent> warnings = appender.list.stream().filter(e -> e.getLevel() == Level.WARN).toList();
+        assertEquals(1, warnings.size());
+        assertTrue(warnings.get(0).getFormattedMessage().contains("spotify-matches.json.bad"),
+                warnings.get(0).getFormattedMessage());
+        Path backup = dir.resolve("spotify-matches.json.bad");
+        assertEquals("{ this is not json", Files.readString(backup));
+
         store.save(SONG_A, VIDEO_A);
         assertEquals(Optional.of(VIDEO_A), SpotifyMatchStore.load(file).videoIdFor(SONG_A));
+        assertEquals("{ this is not json", Files.readString(backup));
+    }
+
+    @Test
+    @DisplayName("an older .bad copy is never overwritten: a second corrupt file gets its own copy")
+    void earlierBackupKept() throws Exception
+    {
+        Path file = dir.resolve("spotify-matches.json");
+        Path older = dir.resolve("spotify-matches.json.bad");
+        Files.writeString(older, "older broken file");
+        Files.writeString(file, "newer broken file");
+
+        SpotifyMatchStore store = SpotifyMatchStore.load(file);
+        store.save(SONG_A, VIDEO_A);
+
+        assertEquals("older broken file", Files.readString(older));
+        try(var files = Files.list(dir))
+        {
+            List<Path> copies = files.filter(p -> !p.equals(file) && !p.equals(older)).toList();
+            assertEquals(1, copies.size(), copies::toString);
+            assertTrue(copies.get(0).getFileName().toString().startsWith("spotify-matches.json.bad"));
+            assertEquals("newer broken file", Files.readString(copies.get(0)));
+        }
     }
 
     @Test

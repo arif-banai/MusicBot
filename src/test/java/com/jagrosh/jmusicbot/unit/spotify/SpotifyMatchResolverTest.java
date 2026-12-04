@@ -46,6 +46,9 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Optional;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -391,14 +394,13 @@ class SpotifyMatchResolverTest
         }
 
         @Test
-        @DisplayName("PR #77: with no Spotify length, results are offered rather than picked")
-        void unknownLengthAsks()
+        @DisplayName("PR #77: with no Spotify length, nothing is picked or offered")
+        void unknownLengthNotFound()
         {
             AudioTrack candidate = yt("Some Track", "Artist - Topic", 500_000L);
 
-            List<Candidate> candidates = unsure(SpotifyMatchResolver.decide(
+            assertInstanceOf(NotFound.class, SpotifyMatchResolver.decide(
                     spotify("Some Track", 0L, "Artist"), List.of(candidate)));
-            assertSame(candidate, candidates.get(0).track());
         }
 
         @Test
@@ -418,20 +420,70 @@ class SpotifyMatchResolverTest
         {
             SpotifySong song = spotify("Hello", 295_000L, "Adele");
             List<AudioTrack> results = new ArrayList<>();
-            for(int i = 0; i < 6; i++)
+            AudioTrack partial = yt("Hello Goodbye", "Singer 5", 295_000L);
+            results.add(partial);
+            for(int i = 1; i <= 4; i++)
             {
-                results.add(yt("Unrelated Song " + i, "Channel " + i, 295_000L));
+                results.add(yt("Hello", "Singer " + i, 295_000L));
             }
-            AudioTrack sameTitle = yt("Hello", "Lionel Richie - Topic", 293_000L);
-            results.add(sameTitle);
+            AudioTrack topic = yt("Hello", "Lionel Richie - Topic", 293_000L);
+            results.add(topic);
 
             List<Candidate> candidates = unsure(SpotifyMatchResolver.decide(song, results));
             assertEquals(5, candidates.size());
-            assertSame(sameTitle, candidates.get(0).track());
+            assertSame(topic, candidates.get(0).track());
+            assertFalse(candidates.stream().anyMatch(c -> c.track() == partial), "the weakest is dropped");
             for(int i = 1; i < candidates.size(); i++)
             {
                 assertTrue(candidates.get(i - 1).score() >= candidates.get(i).score());
             }
+        }
+
+        @Test
+        @DisplayName("results sharing (almost) nothing with the song are never offered")
+        void unrelatedNotOffered()
+        {
+            SpotifySong song = spotify("Hello", 295_000L, "Adele");
+            AudioTrack unrelated = yt("Unrelated Song", "Some Channel", 295_000L);
+            AudioTrack otherSong = yt("Adele - Rolling in the Deep", "AdeleVEVO", 294_000L);
+            AudioTrack mostlyOther = yt("Hello Goodbye Again", "Singer", 295_000L);
+
+            assertInstanceOf(NotFound.class,
+                    SpotifyMatchResolver.decide(song, List.of(unrelated, otherSong, mostlyOther)));
+            AudioTrack sameTitle = yt("Hello", "Lionel Richie - Topic", 293_000L);
+            List<Candidate> candidates = unsure(
+                    SpotifyMatchResolver.decide(song, List.of(unrelated, sameTitle, otherSong, mostlyOther)));
+            assertEquals(List.of(sameTitle), candidates.stream().map(Candidate::track).toList());
+        }
+
+        @Test
+        @DisplayName("two identical Topic uploads of the song are confident: the one closest in length")
+        void identicalTopicUploadsConfident()
+        {
+            SpotifySong song = spotify("Rebel Rebel", 274_000L, "David Bowie");
+            AudioTrack album = yt("Rebel Rebel", "David Bowie - Topic", 276_000L);
+            AudioTrack deluxe = yt("Rebel Rebel", "David Bowie - Topic", 274_500L);
+            AudioTrack again = yt("Rebel Rebel (2016 Remaster)", "David Bowie - Topic", 274_500L);
+
+            assertSame(deluxe, confident(SpotifyMatchResolver.decide(song, List.of(album, deluxe, again))));
+            AudioTrack shorter = yt("Rebel Rebel", "David Bowie - Topic", 272_000L);
+            assertSame(album, confident(SpotifyMatchResolver.decide(song, List.of(album, shorter))),
+                    "equally close: the first in search order");
+        }
+
+        @Test
+        @DisplayName("a fan upload is only confident when its length is within 3 seconds")
+        void fanUploadNeedsCloseLength()
+        {
+            SpotifySong song = spotify("Blinding Lights", 200_000L, "The Weeknd");
+            AudioTrack close = yt("Blinding Lights - The Weeknd", "Fan Channel", 203_000L);
+            AudioTrack off = yt("Blinding Lights - The Weeknd", "Fan Channel", 210_000L);
+
+            assertSame(close, confident(SpotifyMatchResolver.decide(song, List.of(close))));
+            assertSame(off, unsure(SpotifyMatchResolver.decide(song, List.of(off))).get(0).track());
+            AudioTrack topic = yt("Blinding Lights", "The Weeknd - Topic", 210_000L);
+            assertSame(topic, confident(SpotifyMatchResolver.decide(song, List.of(topic))),
+                    "a Topic upload keeps the normal length tolerance");
         }
     }
 
@@ -660,14 +712,48 @@ class SpotifyMatchResolverTest
         }
 
         @Test
+        @DisplayName("searches still waiting when the resolver shuts down fail readably instead of hanging")
+        void queuedSearchesFailOnShutdown() throws Exception
+        {
+            CountDownLatch started = new CountDownLatch(2);
+            CountDownLatch release = new CountDownLatch(1);
+            doAnswer(inv ->
+            {
+                started.countDown();
+                try
+                {
+                    release.await();
+                }
+                catch(InterruptedException e)
+                {
+                    Thread.currentThread().interrupt();
+                }
+                inv.<AudioLoadResultHandler>getArgument(1).noMatches();
+                return null;
+            }).when(players).loadItemSync(anyString(), any(AudioLoadResultHandler.class));
+
+            resolver.resolve(spotify("Hello", 295_000L, "Adele"));
+            resolver.resolve(spotify("Halo", 261_000L, "Beyonce"));
+            assertTrue(started.await(10, TimeUnit.SECONDS), "both threads busy");
+            CompletableFuture<Resolution> queued = resolver.resolve(spotify("Rebel Rebel", 274_000L, "David Bowie"));
+            resolver.shutdown();
+            release.countDown();
+
+            ExecutionException e = assertThrows(ExecutionException.class, () -> queued.get(10, TimeUnit.SECONDS));
+            assertEquals("Couldn't search YouTube for Rebel Rebel.", e.getCause().getMessage());
+        }
+
+        @Test
         @DisplayName("with a real player manager: search results arrive on the resolver thread, and a source failure is a failed search")
         void realPlayerManager() throws Exception
         {
             AudioTrack topic = yt("Hello", "Adele - Topic", 295_000L);
+            List<String> loaderThreads = new CopyOnWriteArrayList<>();
             AudioSourceManager youtube = mock(AudioSourceManager.class);
             when(youtube.getSourceName()).thenReturn("fake-youtube");
             when(youtube.loadItem(any(), any())).thenAnswer(inv ->
             {
+                loaderThreads.add(Thread.currentThread().getName());
                 String id = inv.<AudioReference>getArgument(1).identifier;
                 if(id.equals("ytsearch:Adele - Hello"))
                 {
@@ -685,6 +771,9 @@ class SpotifyMatchResolverTest
                 ExecutionException e = assertThrows(ExecutionException.class, () -> realResolver
                         .resolve(spotify("Halo", 261_000L, "Beyonce")).get(10, TimeUnit.SECONDS));
                 assertEquals("Couldn't search YouTube for Halo.", e.getCause().getMessage());
+                assertEquals(3, loaderThreads.size(), loaderThreads::toString);
+                assertTrue(loaderThreads.stream().allMatch(name -> name.startsWith("spotify-match-")),
+                        loaderThreads::toString);
             }
             finally
             {

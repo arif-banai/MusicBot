@@ -61,9 +61,15 @@ import java.util.concurrent.atomic.AtomicInteger;
  *   <li>Passing results within {@link #CONFIDENT_LEAD} of the best one are the contenders. Several
  *       uploads of the same song usually all score near 1.0, so the contenders are told apart by
  *       their upload: a "- Topic" channel, then the artist's own channel, then "Official Audio",
- *       then anything that isn't a music video. A single best contender is a confident pick.</li>
- *   <li>Otherwise every considered result, tagged when it names a different version, is offered
- *       (at most {@value #MAX_CANDIDATES}, closest first).</li>
+ *       then anything that isn't a music video. A single best contender is a confident pick, and
+ *       so is a group of best-kind contenders that all read as the same song (same title words,
+ *       versions and score): the one closest in length, then the first found. A pick that is
+ *       neither a Topic upload nor the artist's channel must also be within
+ *       {@value #FAN_UPLOAD_LENGTH_MS} ms of the song's length.</li>
+ *   <li>Otherwise every considered result that shares more than the artist with the song
+ *       (raw score above {@value #UNSURE_MIN_RAW_SCORE}), tagged when it names a different version,
+ *       is offered (at most {@value #MAX_CANDIDATES}, closest first). None at all is nothing found,
+ *       and so is a song whose length Spotify didn't give.</li>
  * </ul>
  *
  * @author Arif Banai (arif-banai)
@@ -78,12 +84,24 @@ public class SpotifyMatchResolver
     public static final long DURATION_FLOOR_MS = 10_000L;
     /** The most candidates an {@link Unsure} carries (the menu adds a "Skip this song" option). */
     public static final int MAX_CANDIDATES = 5;
+    /**
+     * How close in length a confident pick must be when it is neither a "- Topic" upload nor the
+     * artist's own channel (a fan upload could be an unlabelled cover or edit).
+     */
+    public static final long FAN_UPLOAD_LENGTH_MS = 3_000L;
+    /**
+     * The raw score a result must beat to be offered: 0.3 is the artist alone (another song by the
+     * same artist), so an offered result shares at least some of the title.
+     */
+    public static final double UNSURE_MIN_RAW_SCORE = 0.3;
 
     static final String SEARCH_PREFIX = "ytsearch:";
     static final String WATCH_URL = "https://www.youtube.com/watch?v=";
 
     private static final Logger LOG = LoggerFactory.getLogger(SpotifyMatchResolver.class);
     private static final double EPSILON = 1e-9;
+    /** Scores this close are "equal" when deciding whether two uploads are the same song. */
+    private static final double SAME_SCORE_EPSILON = 1e-3;
     /** How version classes from {@link SongMatcher} are shown to people. */
     private static final Map<String, String> VERSION_LABELS = Map.of(
             "sped", "sped up", "acappella", "a cappella", "8d", "8D");
@@ -160,32 +178,57 @@ public class SpotifyMatchResolver
      */
     public CompletableFuture<Resolution> resolve(SpotifySong song)
     {
-        CompletableFuture<Resolution> result = new CompletableFuture<>();
+        Job job = new Job(song);
         try
         {
-            executor.execute(() ->
-            {
-                try
-                {
-                    result.complete(resolveNow(song));
-                }
-                catch(Throwable t)
-                {
-                    result.completeExceptionally(t);
-                }
-            });
+            executor.execute(job);
         }
         catch(RejectedExecutionException e)
         {
-            result.completeExceptionally(searchFailed(song, e));
+            job.result.completeExceptionally(searchFailed(song, e));
         }
-        return result;
+        return job.result;
     }
 
-    /** Stops the search threads; later {@link #resolve} calls fail. */
+    /**
+     * Stops the search threads. Searches still waiting for a thread, and later {@link #resolve}
+     * calls, fail with the readable message; a search already running finishes or is interrupted.
+     */
     public void shutdown()
     {
-        executor.shutdownNow();
+        for(Runnable waiting : executor.shutdownNow())
+        {
+            if(waiting instanceof Job job)
+            {
+                job.result.completeExceptionally(searchFailed(job.song,
+                        new RejectedExecutionException("Spotify matching shut down")));
+            }
+        }
+    }
+
+    /** One {@link #resolve} call, kept as its own type so {@link #shutdown} can fail the waiting ones. */
+    private final class Job implements Runnable
+    {
+        private final SpotifySong song;
+        private final CompletableFuture<Resolution> result = new CompletableFuture<>();
+
+        private Job(SpotifySong song)
+        {
+            this.song = song;
+        }
+
+        @Override
+        public void run()
+        {
+            try
+            {
+                result.complete(resolveNow(song));
+            }
+            catch(Throwable t)
+            {
+                result.completeExceptionally(t);
+            }
+        }
     }
 
     private Resolution resolveNow(SpotifySong song)
@@ -317,9 +360,16 @@ public class SpotifyMatchResolver
     // ---- deciding ----
 
     /** One search result, scored against the song. */
-    private record Scored(AudioTrack track, double score, double rawScore, @Nullable String versionTag,
+    private record Scored(AudioTrack track, int order, double score, double rawScore, @Nullable String versionTag,
+                          String titleText, Set<String> versions, long lengthDiffMs,
                           boolean topic, boolean artistChannel, boolean officialAudio, boolean musicVideo)
     {
+        /** Whether this and {@code other} read as the same song: same title words, versions and score. */
+        boolean sameSongAs(Scored other)
+        {
+            return titleText.equals(other.titleText) && versions.equals(other.versions)
+                    && Math.abs(score - other.score) <= SAME_SCORE_EPSILON;
+        }
     }
 
     /** Better uploads first: Topic, then the artist's channel, then "Official Audio", then not a music video. */
@@ -334,8 +384,10 @@ public class SpotifyMatchResolver
      */
     public static Resolution decide(SpotifySong song, List<AudioTrack> results)
     {
-        if(song.title() == null || song.title().isBlank() || results == null || results.isEmpty())
+        if(song.title() == null || song.title().isBlank() || results == null || results.isEmpty()
+                || song.lengthMs() <= 0)
         {
+            // without the song's length, nothing can be checked, so nothing is picked or offered
             return new NotFound();
         }
         String first = firstArtist(song);
@@ -347,12 +399,10 @@ public class SpotifyMatchResolver
             song.artists().forEach(artist -> wantedVersions.addAll(SongMatcher.versionsIn(artist)));
         }
         String firstCompact = SongMatcher.normalize(null, first).artistCompact();
-        boolean lengthKnown = song.lengthMs() > 0;
-
         List<Scored> considered = new ArrayList<>();
-        for(AudioTrack track : results)
+        for(int i = 0; i < results.size(); i++)
         {
-            Scored scored = score(track, wanted, wantedVersions, first, firstCompact, lengthKnown);
+            Scored scored = score(results.get(i), i, wanted, wantedVersions, first, firstCompact);
             if(scored != null)
             {
                 considered.add(scored);
@@ -363,32 +413,57 @@ public class SpotifyMatchResolver
             return new NotFound();
         }
 
-        if(lengthKnown)
+        Scored pick = confidentPick(wanted, considered);
+        if(pick != null)
         {
-            List<Scored> passing = considered.stream()
-                    .filter(s -> s.versionTag() == null && s.score() > 0.0)
-                    .filter(s -> s.score() + EPSILON >= requiredScore(wanted, s))
-                    .toList();
-            double best = passing.stream().mapToDouble(Scored::score).max().orElse(0.0);
-            List<Scored> contenders = passing.stream()
-                    .filter(s -> s.score() + EPSILON >= best - CONFIDENT_LEAD)
-                    .sorted(UPLOAD_ORDER.thenComparing(Scored::score, Comparator.reverseOrder()))
-                    .toList();
-            if(contenders.size() == 1
-                    || contenders.size() > 1 && UPLOAD_ORDER.compare(contenders.get(0), contenders.get(1)) < 0)
-            {
-                return new Confident(contenders.get(0).track());
-            }
+            return new Confident(pick.track());
         }
 
         List<Candidate> candidates = considered.stream()
+                .filter(s -> s.rawScore() > UNSURE_MIN_RAW_SCORE)
                 .sorted(Comparator.comparing(Scored::rawScore, Comparator.reverseOrder())
                         .thenComparing(s -> s.versionTag() != null)
                         .thenComparing(UPLOAD_ORDER))
                 .limit(MAX_CANDIDATES)
                 .map(s -> new Candidate(s.track(), s.rawScore(), s.versionTag()))
                 .toList();
-        return new Unsure(candidates);
+        return candidates.isEmpty() ? new NotFound() : new Unsure(candidates);
+    }
+
+    /**
+     * The result to play without asking, or {@code null}. Among the passing results within
+     * {@link #CONFIDENT_LEAD} of the best, those of the best upload kind must be one result, or all
+     * read as the same song (then the closest in length, then the first found, is picked). A pick
+     * that is neither a Topic upload nor the artist's channel must also be within
+     * {@link #FAN_UPLOAD_LENGTH_MS} of the song's length.
+     */
+    @Nullable
+    private static Scored confidentPick(SongMatcher.Song wanted, List<Scored> considered)
+    {
+        List<Scored> passing = considered.stream()
+                .filter(s -> s.versionTag() == null && s.score() > 0.0)
+                .filter(s -> s.score() + EPSILON >= requiredScore(wanted, s))
+                .toList();
+        if(passing.isEmpty())
+        {
+            return null;
+        }
+        double best = passing.stream().mapToDouble(Scored::score).max().orElse(0.0);
+        List<Scored> contenders = passing.stream()
+                .filter(s -> s.score() + EPSILON >= best - CONFIDENT_LEAD)
+                .sorted(UPLOAD_ORDER)
+                .toList();
+        Scored top = contenders.get(0);
+        List<Scored> bestKind = contenders.stream().filter(s -> UPLOAD_ORDER.compare(s, top) == 0).toList();
+        if(!bestKind.stream().allMatch(s -> s.sameSongAs(top)))
+        {
+            return null;
+        }
+        Scored pick = bestKind.stream()
+                .min(Comparator.comparingLong(Scored::lengthDiffMs).thenComparingInt(Scored::order))
+                .orElseThrow();
+        boolean official = pick.topic() || pick.artistChannel();
+        return official || pick.lengthDiffMs() <= FAN_UPLOAD_LENGTH_MS ? pick : null;
     }
 
     private static double requiredScore(SongMatcher.Song wanted, Scored scored)
@@ -399,11 +474,13 @@ public class SpotifyMatchResolver
 
     /**
      * Scores one result, or returns {@code null} when its length is unknown or too far from the
-     * song's (when the song's own length is unknown, any known length is considered).
+     * song's.
+     *
+     * @param order the result's position in the search results
      */
     @Nullable
-    private static Scored score(AudioTrack track, SongMatcher.Song wanted, Set<String> wantedVersions,
-                                String first, String firstCompact, boolean lengthKnown)
+    private static Scored score(AudioTrack track, int order, SongMatcher.Song wanted, Set<String> wantedVersions,
+                                String first, String firstCompact)
     {
         AudioTrackInfo info = track.getInfo();
         if(info == null)
@@ -415,13 +492,10 @@ public class SpotifyMatchResolver
         {
             return null;
         }
-        if(lengthKnown)
+        long lengthDiff = Math.abs(wanted.lengthMs() - found.lengthMs());
+        if(lengthDiff > SongMatcher.toleranceMs(DURATION_FLOOR_MS, wanted.lengthMs(), found.lengthMs()))
         {
-            long tolerance = SongMatcher.toleranceMs(DURATION_FLOOR_MS, wanted.lengthMs(), found.lengthMs());
-            if(Math.abs(wanted.lengthMs() - found.lengthMs()) > tolerance)
-            {
-                return null;
-            }
+            return null;
         }
         List<SongMatcher.Song> readings = new ArrayList<>(List.of(found));
         if(!first.isEmpty() && SongMatcher.normalize(info.title, null).hasArtist())
@@ -429,11 +503,17 @@ public class SpotifyMatchResolver
             // "Title - Artist" uploads from fan channels: let the song's artist say which half is which
             readings.add(SongMatcher.song(info.title, first, found.lengthMs(), info.isrc));
         }
-        double score = 0.0;
+        double score = -1.0;
         double raw = 0.0;
+        SongMatcher.Song best = found;
         for(SongMatcher.Song reading : readings)
         {
-            score = Math.max(score, SongMatcher.score(wanted, reading, DURATION_FLOOR_MS));
+            double readingScore = SongMatcher.score(wanted, reading, DURATION_FLOOR_MS);
+            if(readingScore > score)
+            {
+                score = readingScore;
+                best = reading;
+            }
             raw = Math.max(raw, SongMatcher.rawScore(wanted, reading));
         }
 
@@ -449,7 +529,8 @@ public class SpotifyMatchResolver
                 && firstCompact.equals(SongMatcher.normalize(null, info.author).artistCompact());
         boolean officialAudio = title.contains("official audio");
         boolean musicVideo = title.contains("music video") || title.contains("official video");
-        return new Scored(track, score, raw, versionTag, topic, artistChannel, officialAudio, musicVideo);
+        return new Scored(track, order, score, raw, versionTag, best.titleText(), best.versions(), lengthDiff,
+                topic, artistChannel, officialAudio, musicVideo);
     }
 
     private static String firstArtist(SpotifySong song)

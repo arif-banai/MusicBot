@@ -27,6 +27,8 @@ import java.nio.file.Files;
 import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
+import java.time.LocalDateTime;
+import java.time.format.DateTimeFormatter;
 import java.util.Map;
 import java.util.Optional;
 import java.util.TreeMap;
@@ -40,8 +42,10 @@ import java.util.regex.Pattern;
  * file forgets them all.
  *
  * <p>A missing file is an empty store and is not created until the first save. A file that can't
- * be read as a JSON object is ignored with one warning (and replaced by the next save); entries
- * whose ids don't look right are dropped. Saves are serialised and written to a temporary file
+ * be read as a JSON object is first copied aside to {@code spotify-matches.json.bad} (or a
+ * time-stamped {@code .bad-...} name when that exists already, so no earlier copy is overwritten),
+ * then ignored with one warning; the next save replaces it. If no copy can be made, the file is
+ * left alone and picks are kept only in memory. Entries whose ids don't look right are dropped. Saves are serialised and written to a temporary file
  * that then replaces the real one, so a crash mid-write never leaves half a file.
  *
  * @author Arif Banai (arif-banai)
@@ -53,21 +57,28 @@ public class SpotifyMatchStore
     private static final Pattern SPOTIFY_ID = Pattern.compile("[0-9A-Za-z]{22}");
     private static final Pattern VIDEO_ID = Pattern.compile("[A-Za-z0-9_-]{11}");
 
+    private static final DateTimeFormatter STAMP = DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss");
+
     private final Path file;
     private final Map<String, String> picks;
+    /** False when the file couldn't be read or copied aside: then it is never overwritten. */
+    private final boolean writable;
 
-    private SpotifyMatchStore(Path file, Map<String, String> picks)
+    private SpotifyMatchStore(Path file, Map<String, String> picks, boolean writable)
     {
         this.file = file.toAbsolutePath();
         this.picks = new ConcurrentHashMap<>(picks);
+        this.writable = writable;
     }
 
     /**
-     * Reads the saved picks from {@code file}. Never throws and never creates the file.
+     * Reads the saved picks from {@code file}. Never throws, and never creates the file (only a
+     * {@code .bad} copy of one that can't be read).
      */
     public static SpotifyMatchStore load(Path file)
     {
         Map<String, String> picks = new TreeMap<>();
+        boolean writable = true;
         try
         {
             JsonNode root = MAPPER.readTree(Files.readString(file));
@@ -100,11 +111,40 @@ public class SpotifyMatchStore
         }
         catch(IOException | RuntimeException e)
         {
-            LOG.warn("Couldn't read {}, so no saved Spotify picks are used; the next pick will replace it ({})",
-                    file.getFileName(), e.getMessage());
             picks.clear();
+            try
+            {
+                Path copy = copyAside(file);
+                LOG.warn("Couldn't read {} ({}); kept a copy as {} and started with no saved Spotify picks",
+                        file.getFileName(), e.getMessage(), copy.getFileName());
+            }
+            catch(IOException | RuntimeException copyFailure)
+            {
+                writable = false;
+                LOG.warn("Couldn't read {} ({}) or keep a copy of it ({}); it is left as it is, and Spotify picks"
+                        + " made until the bot restarts are not saved", file.getFileName(), e.getMessage(),
+                        copyFailure.getMessage());
+            }
         }
-        return new SpotifyMatchStore(file, picks);
+        return new SpotifyMatchStore(file, picks, writable);
+    }
+
+    /** Copies an unreadable file to a {@code .bad} name that doesn't exist yet. */
+    private static Path copyAside(Path file) throws IOException
+    {
+        Path absolute = file.toAbsolutePath();
+        String name = absolute.getFileName() + ".bad";
+        Path copy = absolute.resolveSibling(name);
+        if(Files.exists(copy))
+        {
+            String stamped = name + "-" + LocalDateTime.now().format(STAMP);
+            copy = absolute.resolveSibling(stamped);
+            for(int n = 2; Files.exists(copy); n++)
+            {
+                copy = absolute.resolveSibling(stamped + "-" + n);
+            }
+        }
+        return Files.copy(absolute, copy);
     }
 
     /**
@@ -117,7 +157,7 @@ public class SpotifyMatchStore
 
     /**
      * Saves a pick and writes the file. A failed write is logged and the pick is still used for
-     * the rest of this run.
+     * the rest of this run; so is a pick made while an unreadable file couldn't be copied aside.
      *
      * @throws IllegalArgumentException if either id doesn't look like one
      */
@@ -132,6 +172,10 @@ public class SpotifyMatchStore
             throw new IllegalArgumentException("Not a YouTube video id: " + videoId);
         }
         picks.put(spotifyId, videoId);
+        if(!writable)
+        {
+            return;
+        }
         try
         {
             write();
