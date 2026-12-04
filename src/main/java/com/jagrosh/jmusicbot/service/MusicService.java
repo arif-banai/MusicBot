@@ -1385,7 +1385,7 @@ public class MusicService
 
         RequestMetadata rm = new RequestMetadata(member.getUser(),
                 new RequestMetadata.RequestInfo(qt.getTrack().getInfo().uri, qt.getTrack().getInfo().uri),
-                channel.getIdLong());
+                channel.getIdLong()).withSpotify(FormatUtil.spotifyOrigin(qt.getTrack()));
         QueuedTrack newQt = new QueuedTrack(track, rm);
         handler.setLastReason(member.getUser().getName() + " added from history.");
         int rawPosition = handler.addTrack(newQt);
@@ -1446,7 +1446,7 @@ public class MusicService
 
             RequestMetadata rm = new RequestMetadata(member.getUser(),
                     new RequestMetadata.RequestInfo(qt.getTrack().getInfo().uri, qt.getTrack().getInfo().uri),
-                    channel.getIdLong());
+                    channel.getIdLong()).withSpotify(FormatUtil.spotifyOrigin(qt.getTrack()));
             QueuedTrack newQt = new QueuedTrack(track, rm);
             handler.addTrack(newQt);
             added++;
@@ -1516,7 +1516,7 @@ public class MusicService
 
         RequestMetadata rm = new RequestMetadata(member.getUser(),
                 new RequestMetadata.RequestInfo(qt.getTrack().getInfo().uri, qt.getTrack().getInfo().uri),
-                channel.getIdLong());
+                channel.getIdLong()).withSpotify(FormatUtil.spotifyOrigin(qt.getTrack()));
         QueuedTrack newQt = new QueuedTrack(track, rm);
         handler.setLastReason(member.getUser().getName() + " playing from history.");
         // "Play now" is about to replace the current track outside of a full stop: cancel any

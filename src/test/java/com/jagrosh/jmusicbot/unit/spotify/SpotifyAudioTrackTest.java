@@ -23,6 +23,7 @@ import com.sedmelluq.discord.lavaplayer.tools.FriendlyException;
 import com.sedmelluq.discord.lavaplayer.track.AudioTrack;
 import com.sedmelluq.discord.lavaplayer.track.AudioTrackInfo;
 import com.sedmelluq.discord.lavaplayer.track.InternalAudioTrack;
+import com.sedmelluq.discord.lavaplayer.track.playback.AudioFrameBuffer;
 import com.sedmelluq.discord.lavaplayer.track.playback.LocalAudioTrackExecutor;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -255,5 +256,70 @@ class SpotifyAudioTrackTest
         assertEquals("data", clone.getUserData());
         FriendlyException e = assertThrows(FriendlyException.class, () -> clone.process(executor));
         assertEquals(NOT_MATCHED, e.getMessage());
+    }
+
+    // ---- hand-off: the player's owner swaps the placeholder for the pick ----
+
+    @Test
+    @DisplayName("hand-off: a completed pick ends the placeholder without audio instead of playing the pick")
+    void handoffEndsWithoutAudio() throws Exception
+    {
+        InternalAudioTrack picked = mock(InternalAudioTrack.class);
+        AudioFrameBuffer buffer = mock(AudioFrameBuffer.class);
+        when(executor.getAudioBuffer()).thenReturn(buffer);
+        assertTrue(track.completedPick().isEmpty());
+        track.attachHandoff(CompletableFuture.completedFuture(picked));
+
+        track.process(executor);
+
+        verify(buffer).setTerminateOnEmpty();
+        verifyNoInteractions(picked);
+        assertSame(picked, track.completedPick().orElseThrow());
+    }
+
+    @Test
+    @DisplayName("hand-off: process waits for the pick, a failure throws its message, an interrupt returns quietly")
+    void handoffWaitsAndFails() throws Exception
+    {
+        CompletableFuture<AudioTrack> pick = new CompletableFuture<>();
+        track.attachHandoff(pick);
+        AtomicReference<Throwable> thrown = new AtomicReference<>();
+        CountDownLatch done = new CountDownLatch(1);
+        Thread t = new Thread(() ->
+        {
+            try
+            {
+                track.process(executor);
+            }
+            catch(Throwable e)
+            {
+                thrown.set(e);
+            }
+            finally
+            {
+                done.countDown();
+            }
+        });
+        t.start();
+        assertFalse(done.await(100, TimeUnit.MILLISECONDS));
+
+        pick.completeExceptionally(new IllegalStateException("Couldn't find Title by One on YouTube, skipping."));
+
+        assertTrue(done.await(2, TimeUnit.SECONDS));
+        assertInstanceOf(FriendlyException.class, thrown.get());
+        assertEquals("Couldn't find Title by One on YouTube, skipping.", thrown.get().getMessage());
+        assertTrue(track.completedPick().isEmpty());
+    }
+
+    @Test
+    @DisplayName("hand-off: clones drop it like a pick")
+    void handoffNotCloned()
+    {
+        track.attachHandoff(CompletableFuture.completedFuture(mock(InternalAudioTrack.class)));
+
+        SpotifyAudioTrack clone = (SpotifyAudioTrack) track.makeClone();
+
+        assertTrue(clone.completedPick().isEmpty());
+        assertThrows(FriendlyException.class, () -> clone.process(executor));
     }
 }

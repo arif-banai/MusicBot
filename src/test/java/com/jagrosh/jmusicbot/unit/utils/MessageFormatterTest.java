@@ -5,9 +5,12 @@ import com.jagrosh.jmusicbot.BotConfig;
 import com.jagrosh.jmusicbot.audio.AudioHandler;
 import com.jagrosh.jmusicbot.audio.NowPlayingInfo;
 import com.jagrosh.jmusicbot.audio.RequestMetadata;
+import com.jagrosh.jmusicbot.audio.spotify.SpotifyOrigin;
+import com.jagrosh.jmusicbot.audio.spotify.SpotifySong;
 import com.jagrosh.jmusicbot.settings.RepeatMode;
 import com.jagrosh.jmusicbot.settings.Settings;
 import com.jagrosh.jmusicbot.settings.SettingsManager;
+import com.jagrosh.jmusicbot.testutil.audio.FakeSourceTrack;
 import com.jagrosh.jmusicbot.utils.MessageFormatter;
 import com.jagrosh.jmusicbot.ytdlp.LibraryAudioTrack;
 import com.jagrosh.jmusicbot.ytdlp.LibraryEntry;
@@ -508,6 +511,74 @@ class MessageFormatterTest
 
             NowPlayingInfo info = new NowPlayingInfo(track, guild, false, 50, 0, "");
             assertFalse(hasDownloadButton(MessageFormatter.buildNowPlayingMessage(bot, info)));
+        }
+    }
+
+    @Nested
+    @DisplayName("Spotify songs")
+    class SpotifyOriginTests
+    {
+        private MessageEmbed embedFor(AudioTrack track, boolean minimal) {
+            Bot bot = mock(Bot.class);
+            BotConfig config = mock(BotConfig.class);
+            SettingsManager settingsManager = mock(SettingsManager.class);
+            Settings settings = mock(Settings.class);
+            when(bot.getConfig()).thenReturn(config);
+            when(bot.getSettingsManager()).thenReturn(settingsManager);
+            when(config.useNPImages()).thenReturn(true);
+
+            Guild guild = mock(Guild.class, RETURNS_DEEP_STUBS);
+            when(guild.getName()).thenReturn("Test Guild");
+            when(settingsManager.getSettings(guild)).thenReturn(settings);
+            when(settings.useMinimalNowPlayingMessage(config)).thenReturn(minimal);
+            when(settings.showNowPlayingButtons(config)).thenReturn(false);
+            when(settings.getRepeatMode()).thenReturn(RepeatMode.OFF);
+
+            NowPlayingInfo info = new NowPlayingInfo(track, guild, false, 50, 0, "");
+            return getSingleEmbed(MessageFormatter.buildNowPlayingMessage(bot, info));
+        }
+
+        private AudioTrack pickedTrack() {
+            FakeSourceTrack yt = FakeSourceTrack.youtube("dQw4w9WgXcQ", "Song (Official Video)", "ArtistVEVO", 200_000L);
+            SpotifySong song = new SpotifySong("4cOdK2wGLETKBW3PvgPWqT", "Song", List.of("Artist", "Guest"), 200_000L,
+                    null, "https://i.scdn.co/image/cover");
+            yt.setUserData(RequestMetadata.EMPTY.withSpotify(SpotifyOrigin.of(song)));
+            return yt;
+        }
+
+        @Test
+        @DisplayName("now-playing shows the Spotify song, links it, and adds a 'playing from YouTube' line")
+        void fullEmbedShowsSpotifySong() {
+            MessageEmbed embed = embedFor(pickedTrack(), false);
+
+            assertEquals("Song", embed.getTitle());
+            assertEquals("https://open.spotify.com/track/4cOdK2wGLETKBW3PvgPWqT", embed.getUrl());
+            assertEquals("Artist, Guest", getField(embed, "Author").getValue());
+            assertTrue(embed.getDescription().contains("playing from YouTube: Song (Official Video)"),
+                    embed.getDescription());
+            assertEquals("https://i.scdn.co/image/cover", embed.getThumbnail().getUrl());
+        }
+
+        @Test
+        @DisplayName("the minimal now-playing also names the YouTube video")
+        void minimalEmbedShowsYoutubeLine() {
+            MessageEmbed embed = embedFor(pickedTrack(), true);
+
+            assertEquals("Song", embed.getTitle());
+            assertTrue(embed.getDescription().contains("playing from YouTube: Song (Official Video)"));
+        }
+
+        @Test
+        @DisplayName("an ordinary YouTube track has no 'playing from' line")
+        void plainTrackUnchanged() {
+            FakeSourceTrack yt = FakeSourceTrack.youtube("dQw4w9WgXcQ", "Song (Official Video)", "ArtistVEVO", 200_000L);
+            yt.setUserData(RequestMetadata.EMPTY);
+
+            MessageEmbed embed = embedFor(yt, false);
+
+            assertEquals("Song (Official Video)", embed.getTitle());
+            assertEquals("https://www.youtube.com/watch?v=dQw4w9WgXcQ", embed.getUrl());
+            assertFalse(embed.getDescription().contains("playing from"));
         }
     }
 

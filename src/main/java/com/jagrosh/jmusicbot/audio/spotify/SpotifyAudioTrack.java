@@ -15,6 +15,7 @@
  */
 package com.jagrosh.jmusicbot.audio.spotify;
 
+import java.util.Optional;
 import java.util.concurrent.CancellationException;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
@@ -39,6 +40,13 @@ import com.sedmelluq.discord.lavaplayer.track.playback.LocalAudioTrackExecutor;
  * a track that never ends. An interrupt while waiting means the track was stopped, so
  * {@code process} returns quietly with the interrupt flag restored.
  *
+ * <p>{@link #attachHandoff} is the variant the bot's player uses: instead of playing the pick
+ * itself, {@code process} ends this placeholder without audio once the pick is ready, and the
+ * player's owner starts the pick (through the yt-dlp library) from the placeholder's FINISHED
+ * end event. That event comes from lavaplayer under its track-switch lock, and only while this
+ * placeholder is still the active track, so a pick that arrives after a skip or stop can never
+ * start playing.
+ *
  * @author Arif Banai (arif-banai)
  */
 public class SpotifyAudioTrack extends DelegatedAudioTrack
@@ -48,6 +56,7 @@ public class SpotifyAudioTrack extends DelegatedAudioTrack
     private final SpotifySong song;
     private final SpotifyAudioSourceManager sourceManager;
     private volatile CompletableFuture<AudioTrack> pick;
+    private volatile boolean handoff;
 
     /**
      * @param song the Spotify song this track stands for
@@ -77,7 +86,34 @@ public class SpotifyAudioTrack extends DelegatedAudioTrack
      */
     public void attachPick(CompletableFuture<AudioTrack> pick)
     {
+        this.handoff = false;
         this.pick = pick;
+    }
+
+    /**
+     * Hands over the pick for the player's owner to swap in. {@link #process} waits for it like
+     * {@link #attachPick}, and a failure is thrown the same way; but on success the placeholder
+     * ends without audio (FINISHED) instead of playing the pick, and the owner reads the pick
+     * with {@link #completedPick} when that end arrives.
+     *
+     * @param pick completes with the track to swap in, or fails if none could be picked
+     */
+    public void attachHandoff(CompletableFuture<AudioTrack> pick)
+    {
+        this.handoff = true;
+        this.pick = pick;
+    }
+
+    /**
+     * @return the attached pick if it has completed successfully, otherwise empty (none attached,
+     *         still pending, failed or cancelled)
+     */
+    public Optional<AudioTrack> completedPick()
+    {
+        CompletableFuture<AudioTrack> future = pick;
+        if(future == null || !future.isDone() || future.isCompletedExceptionally())
+            return Optional.empty();
+        return Optional.ofNullable(future.getNow(null));
     }
 
     @Override
@@ -106,6 +142,16 @@ public class SpotifyAudioTrack extends DelegatedAudioTrack
             Throwable cause = e.getCause() != null ? e.getCause() : e;
             String message = cause.getMessage() != null ? cause.getMessage() : NOT_MATCHED;
             throw new FriendlyException(message, Severity.COMMON, cause);
+        }
+
+        if(picked == null)
+            throw new FriendlyException(NOT_MATCHED, Severity.COMMON, null);
+
+        if(handoff)
+        {
+            // End without audio: the player reports FINISHED and its owner starts the pick.
+            executor.getAudioBuffer().setTerminateOnEmpty();
+            return;
         }
 
         if(!(picked instanceof InternalAudioTrack delegate))
