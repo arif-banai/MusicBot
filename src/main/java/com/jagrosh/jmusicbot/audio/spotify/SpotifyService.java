@@ -40,7 +40,8 @@ import java.nio.file.Path;
 public class SpotifyService
 {
     static final String VALUES_OVERRIDE_FILE = "spotify-values.json";
-    static final String COOKIE_FILE = "spotifycookie.txt";
+    /** The saved login cookie, next to the bot; holds only the {@code sp_dc} value. */
+    public static final String COOKIE_FILE = "spotifycookie.txt";
     static final String MATCHES_FILE = "spotify-matches.json";
 
     private final SpotifyWebValuesProvider values;

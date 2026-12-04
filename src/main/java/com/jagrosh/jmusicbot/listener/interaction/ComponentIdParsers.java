@@ -25,7 +25,8 @@ import org.jetbrains.annotations.Nullable;
  * playlists_{action}_{page}_{selectedIndex}_{userId}, queue_move_select_{fromPosition}_{page}_{userId},
  * history_save_{userId}, settings_{action}_{key}_{value?}_{userId}, settings_modal_{key}_{userId},
  * settings_entity_{key}_{userId}, np_{action}, ytdlp_{one|all}_{requesterId}_{videoId},
- * lib_{action}_{ownerUserId}[_{arg}], lib_searchmodal_{ownerUserId}, spotify_pick_{guildId}_{promptId}.
+ * lib_{action}_{ownerUserId}[_{arg}], lib_searchmodal_{ownerUserId}, spotify_pick_{guildId}_{promptId},
+ * spotify_login (button), spotify_login_modal (modal) with its spotify_cookie text input.
  */
 public final class ComponentIdParsers {
 
@@ -56,6 +57,12 @@ public final class ComponentIdParsers {
     /** The Spotify pick menu's "Skip this song" option value. */
     public static final String SPOTIFY_PICK_SKIP = "skip";
     private static final String SPOTIFY_PICK_CANDIDATE = "c";
+    /** The "Log in to Spotify" button in the owner's login DM; matched exactly. */
+    public static final String SPOTIFY_LOGIN_BUTTON = "spotify_login";
+    /** The Spotify login popup form; matched exactly. */
+    public static final String SPOTIFY_LOGIN_MODAL = "spotify_login_modal";
+    /** The login form's one text box, for the {@code sp_dc} cookie. */
+    public static final String SPOTIFY_COOKIE_INPUT = "spotify_cookie";
 
     private ComponentIdParsers() {
     }

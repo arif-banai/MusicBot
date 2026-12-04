@@ -44,9 +44,18 @@ import java.util.concurrent.TimeUnit;
 public class StartupLifecycleListener extends ListenerAdapter {
 
     private final Bot bot;
+    private final SpotifyLoginListener spotifyLogin;
 
     public StartupLifecycleListener(Bot bot) {
+        this(bot, new SpotifyLoginListener(bot));
+    }
+
+    /**
+     * @param spotifyLogin the Spotify login listener registered with JDA, told when the bot is ready
+     */
+    public StartupLifecycleListener(Bot bot, SpotifyLoginListener spotifyLogin) {
         this.bot = bot;
+        this.spotifyLogin = spotifyLogin;
     }
 
     @Override
@@ -106,6 +115,9 @@ public class StartupLifecycleListener extends ListenerAdapter {
                 }
             }
         }
+        // Spotify login: checks the saved cookie and DMs the owner if it's missing or rejected
+        // (does nothing with Spotify or its login off)
+        spotifyLogin.startup();
     }
 
     @Override
