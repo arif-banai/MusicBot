@@ -441,4 +441,40 @@ class SongMatcherTest {
         assertTrue(SongMatcher.matchScore(song("Popcorn", "Crazy Frog - Topic"), entry, TOLERANCE_MS, MIN_SCORE)
                 .isEmpty());
     }
+
+    @Test
+    @DisplayName("a catalogue song's title is never split as 'Artist - Title'; noise-only parts are dropped")
+    void catalogue_titleNotSplit() {
+        Song live = SongMatcher.catalogue("Hey Jude - Live at Wembley", "Paul McCartney", LEN, null);
+        assertEquals("hey jude live at wembley", live.titleText());
+        assertEquals(Set.of("paul", "mccartney"), live.artist());
+        assertEquals(Set.of("live"), live.versions());
+
+        Song remaster = SongMatcher.catalogue("Hungry Like the Wolf - 2009 Remaster", "Duran Duran", LEN, null);
+        assertEquals("hungry like the wolf", remaster.titleText());
+        assertTrue(remaster.versions().isEmpty());
+
+        assertEquals("clean", SongMatcher.catalogue("Clean", "Taylor Swift", LEN, null).titleText());
+        assertFalse(SongMatcher.catalogue("Bohemian Rhapsody", null, LEN, null).hasArtist());
+    }
+
+    @Test
+    @DisplayName("versionsIn reads version words anywhere in a text, including an 'Artist - Title' first half")
+    void versionsIn_wholeText() {
+        assertEquals(Set.of("nightcore"), SongMatcher.versionsIn("Nightcore - Blinding Lights"));
+        assertEquals(Set.of("sped"), SongMatcher.versionsIn("Blinding Lights (Sped Up)"));
+        assertEquals(Set.of("acoustic", "cover"), SongMatcher.versionsIn("Song (Acoustic Cover)"));
+        assertTrue(SongMatcher.versionsIn("Blinding Lights").isEmpty());
+        assertTrue(SongMatcher.versionsIn(null).isEmpty());
+    }
+
+    @Test
+    @DisplayName("rawScore ignores version words and length")
+    void rawScore_ignoresVersionAndLength() {
+        Song studio = SongMatcher.song("Blinding Lights", "The Weeknd", 200_000L, null);
+        Song live = SongMatcher.song("Blinding Lights (Live)", "The Weeknd", 900_000L, null);
+
+        assertEquals(0.0, SongMatcher.score(studio, live, TOLERANCE_MS));
+        assertTrue(SongMatcher.rawScore(studio, live) > 0.7);
+    }
 }

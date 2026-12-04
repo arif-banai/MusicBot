@@ -18,10 +18,14 @@ package com.jagrosh.jmusicbot.unit.spotify;
 import com.jagrosh.jmusicbot.Bot;
 import com.jagrosh.jmusicbot.BotConfig;
 import com.jagrosh.jmusicbot.audio.spotify.SpotifyApiClient;
+import com.jagrosh.jmusicbot.audio.PlayerManager;
 import com.jagrosh.jmusicbot.audio.spotify.SpotifyLogin;
+import com.jagrosh.jmusicbot.audio.spotify.SpotifyMatchResolver;
+import com.jagrosh.jmusicbot.audio.spotify.SpotifyMatchStore;
 import com.jagrosh.jmusicbot.audio.spotify.SpotifyService;
 import com.jagrosh.jmusicbot.audio.spotify.SpotifyWebValues;
 import com.jagrosh.jmusicbot.audio.spotify.SpotifyWebValuesProvider;
+import com.sedmelluq.discord.lavaplayer.player.AudioPlayerManager;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -52,6 +56,13 @@ class SpotifyServiceTest
         config = mock(BotConfig.class);
         when(bot.getConfig()).thenReturn(config);
         when(config.getSpotifyMaxTracks()).thenReturn(1000);
+        when(bot.getPlayerManager()).thenReturn(mock(PlayerManager.class));
+    }
+
+    private SpotifyService create(Path dir, Path cookie)
+    {
+        return SpotifyService.create(config, dir.resolve("spotify-values.json"), cookie,
+                dir.resolve("spotify-matches.json"), mock(AudioPlayerManager.class));
     }
 
     @Test
@@ -62,7 +73,7 @@ class SpotifyServiceTest
         Path cookie = dir.resolve("spotifycookie.txt");
         Files.writeString(cookie, "cookie-value");
 
-        SpotifyService service = SpotifyService.create(config, dir.resolve("spotify-values.json"), cookie);
+        SpotifyService service = create(dir, cookie);
 
         assertEquals(SpotifyLogin.State.OFF, service.login().state());
         assertFalse(service.isLoginWorking());
@@ -76,8 +87,7 @@ class SpotifyServiceTest
     {
         when(config.isSpotifyLoginEnabled()).thenReturn(true);
 
-        SpotifyService service = SpotifyService.create(config, dir.resolve("spotify-values.json"),
-                dir.resolve("spotifycookie.txt"));
+        SpotifyService service = create(dir, dir.resolve("spotifycookie.txt"));
 
         assertEquals(SpotifyLogin.State.NO_COOKIE, service.login().state());
         assertFalse(service.isLoginWorking());
@@ -91,7 +101,7 @@ class SpotifyServiceTest
         Path cookie = dir.resolve("spotifycookie.txt");
         Files.writeString(cookie, "cookie-value");
 
-        SpotifyService service = SpotifyService.create(config, dir.resolve("spotify-values.json"), cookie);
+        SpotifyService service = create(dir, cookie);
 
         assertEquals(SpotifyLogin.State.OK, service.login().state());
         assertTrue(service.isLoginWorking());
@@ -115,11 +125,55 @@ class SpotifyServiceTest
         Path cookie = dir.resolve("spotifycookie.txt");
         Files.writeString(cookie, "cookie-value");
 
-        SpotifyService withCookie = new SpotifyService(values, new SpotifyLogin(cookie, values), mock(SpotifyApiClient.class));
+        SpotifyService withCookie = new SpotifyService(values, new SpotifyLogin(cookie, values),
+                mock(SpotifyApiClient.class), mock(SpotifyMatchStore.class), mock(SpotifyMatchResolver.class));
         SpotifyService withoutCookie = new SpotifyService(values,
-                new SpotifyLogin(dir.resolve("missing.txt"), values), mock(SpotifyApiClient.class));
+                new SpotifyLogin(dir.resolve("missing.txt"), values), mock(SpotifyApiClient.class),
+                mock(SpotifyMatchStore.class), mock(SpotifyMatchResolver.class));
 
         assertTrue(withCookie.isLoginWorking());
         assertFalse(withoutCookie.isLoginWorking());
+    }
+
+    @Test
+    @DisplayName("create loads the saved picks from the given file and builds a resolver on them")
+    void createLoadsMatches(@TempDir Path dir) throws Exception
+    {
+        when(config.isSpotifyLoginEnabled()).thenReturn(false);
+        Files.writeString(dir.resolve("spotify-matches.json"), "{\"4cOdK2wGLETKBW3PvgPWqT\": \"dQw4w9WgXcQ\"}");
+
+        SpotifyService service = create(dir, dir.resolve("spotifycookie.txt"));
+        try
+        {
+            assertEquals(java.util.Optional.of("dQw4w9WgXcQ"), service.matches().videoIdFor("4cOdK2wGLETKBW3PvgPWqT"));
+            assertNotNull(service.resolver());
+        }
+        finally
+        {
+            service.shutdown();
+        }
+    }
+
+    @Test
+    @DisplayName("create(bot) hands the resolver the bot's player manager")
+    void createFromBotUsesPlayerManager()
+    {
+        when(config.isSpotifyLoginEnabled()).thenReturn(false);
+
+        SpotifyService service = SpotifyService.create(bot);
+        service.shutdown();
+        verify(bot, atLeastOnce()).getPlayerManager();
+    }
+
+    @Test
+    @DisplayName("shutdown stops the resolver")
+    void shutdownStopsResolver(@TempDir Path dir)
+    {
+        SpotifyMatchResolver resolver = mock(SpotifyMatchResolver.class);
+        SpotifyWebValuesProvider values = new SpotifyWebValuesProvider(SpotifyWebValues.bundled());
+        new SpotifyService(values, SpotifyLogin.disabled(), mock(SpotifyApiClient.class),
+                mock(SpotifyMatchStore.class), resolver).shutdown();
+
+        verify(resolver).shutdown();
     }
 }

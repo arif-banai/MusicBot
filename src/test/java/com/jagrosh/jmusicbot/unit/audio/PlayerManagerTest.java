@@ -26,6 +26,8 @@ import com.jagrosh.jmusicbot.audio.spotify.SpotifyCollection;
 import com.jagrosh.jmusicbot.audio.spotify.SpotifyDisabledSourceManager;
 import com.jagrosh.jmusicbot.audio.spotify.SpotifyException;
 import com.jagrosh.jmusicbot.audio.spotify.SpotifyLogin;
+import com.jagrosh.jmusicbot.audio.spotify.SpotifyMatchResolver;
+import com.jagrosh.jmusicbot.audio.spotify.SpotifyMatchStore;
 import com.jagrosh.jmusicbot.audio.spotify.SpotifyService;
 import com.jagrosh.jmusicbot.audio.spotify.SpotifySong;
 import com.jagrosh.jmusicbot.audio.spotify.SpotifyWebValues;
@@ -258,7 +260,7 @@ class PlayerManagerTest {
             SpotifyApiClient client = mock(SpotifyApiClient.class);
             when(client.track(any(), eq("4cOdK2wGLETKBW3PvgPWqT"))).thenReturn(new SpotifySong(
                     "4cOdK2wGLETKBW3PvgPWqT", "Title", List.of("Artist"), 1000L, null, null));
-            SpotifyService service = new SpotifyService(
+            SpotifyService service = service(
                     new SpotifyWebValuesProvider(SpotifyWebValues.bundled()), SpotifyLogin.disabled(), client);
             when(bot.getSpotify()).thenReturn(service);
             when(config.proxyLavaplayer()).thenReturn(false);
@@ -285,7 +287,7 @@ class PlayerManagerTest {
             SpotifyApiClient client = mock(SpotifyApiClient.class);
             when(client.playlist(any(), eq(playlistId)))
                     .thenThrow(new SpotifyException(SpotifyException.Kind.NOT_FOUND_OR_PRIVATE, "detail"));
-            when(bot.getSpotify()).thenReturn(new SpotifyService(values, new SpotifyLogin(cookie, values), client));
+            when(bot.getSpotify()).thenReturn(service(values, new SpotifyLogin(cookie, values), client));
             when(config.proxyLavaplayer()).thenReturn(false);
             when(config.isSpotifyEnabled()).thenReturn(true);
 
@@ -307,7 +309,7 @@ class PlayerManagerTest {
                     new SpotifySong("0000000000000000000002", "Long", List.of("A"), 200_000L, null, null),
                     new SpotifySong("0000000000000000000003", "Short too", List.of("A"), 40_000L, null, null))));
             SpotifyWebValuesProvider values = new SpotifyWebValuesProvider(SpotifyWebValues.bundled());
-            when(bot.getSpotify()).thenReturn(new SpotifyService(values, SpotifyLogin.disabled(), client));
+            when(bot.getSpotify()).thenReturn(service(values, SpotifyLogin.disabled(), client));
             when(config.proxyLavaplayer()).thenReturn(false);
             when(config.isSpotifyEnabled()).thenReturn(true);
             when(config.getMaxSeconds()).thenReturn(60L);
@@ -339,7 +341,7 @@ class PlayerManagerTest {
                 proxy.enqueue(new MockResponse().setBody("via proxy"));
                 proxy.start();
                 SpotifyWebValuesProvider values = new SpotifyWebValuesProvider(SpotifyWebValues.bundled());
-                when(bot.getSpotify()).thenReturn(new SpotifyService(values, SpotifyLogin.disabled(),
+                when(bot.getSpotify()).thenReturn(service(values, SpotifyLogin.disabled(),
                         mock(SpotifyApiClient.class)));
                 when(config.isSpotifyEnabled()).thenReturn(true);
                 when(config.proxyLavaplayer()).thenReturn(true);
@@ -363,6 +365,11 @@ class PlayerManagerTest {
                 playerManager.shutdown();
             }
         }
+    }
+
+    /** A service with mocked saved picks and resolver: these tests only exercise source registration. */
+    private static SpotifyService service(SpotifyWebValuesProvider values, SpotifyLogin login, SpotifyApiClient client) {
+        return new SpotifyService(values, login, client, mock(SpotifyMatchStore.class), mock(SpotifyMatchResolver.class));
     }
 
     private static int indexOfSource(List<AudioSourceManager> sources, String name) {
