@@ -31,6 +31,13 @@ import com.jagrosh.jmusicbot.audio.spotify.SpotifySong;
 import com.jagrosh.jmusicbot.audio.spotify.SpotifyWebValues;
 import com.jagrosh.jmusicbot.audio.spotify.SpotifyWebValuesProvider;
 import com.sedmelluq.discord.lavaplayer.tools.FriendlyException;
+import com.sedmelluq.discord.lavaplayer.tools.io.HttpInterface;
+import okhttp3.mockwebserver.MockResponse;
+import okhttp3.mockwebserver.MockWebServer;
+import okhttp3.mockwebserver.RecordedRequest;
+import org.apache.http.client.methods.CloseableHttpResponse;
+import org.apache.http.client.methods.HttpGet;
+import org.apache.http.util.EntityUtils;
 import com.jagrosh.jmusicbot.ytdlp.LibraryAudioTrack;
 import com.jagrosh.jmusicbot.ytdlp.ProcessRunner;
 import com.jagrosh.jmusicbot.ytdlp.YtDlpDownloader;
@@ -56,6 +63,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Set;
+import java.util.concurrent.TimeUnit;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
@@ -212,15 +220,6 @@ class PlayerManagerTest {
             assertTrue(indexOfSource(playerManager.getSourceManagers(), "ytdlp-library") >= 0,
                     "ytdlp-library source manager should be registered even with the feature off");
         }
-
-        private int indexOfSource(List<AudioSourceManager> sources, String name) {
-            for (int i = 0; i < sources.size(); i++) {
-                if (name.equals(sources.get(i).getSourceName())) {
-                    return i;
-                }
-            }
-            return -1;
-        }
     }
 
     @Nested
@@ -242,8 +241,8 @@ class PlayerManagerTest {
             playerManager.init();
 
             List<AudioSourceManager> sources = playerManager.getSourceManagers();
-            int spotifyIndex = indexOf(sources, "spotify");
-            int httpIndex = indexOf(sources, "http");
+            int spotifyIndex = indexOfSource(sources, "spotify");
+            int httpIndex = indexOfSource(sources, "http");
             assertInstanceOf(SpotifyDisabledSourceManager.class, sources.get(spotifyIndex));
             assertTrue(httpIndex >= 0, "http source manager should be registered");
             assertTrue(spotifyIndex < httpIndex, "spotify must be asked before http's catch-all");
@@ -269,9 +268,9 @@ class PlayerManagerTest {
             playerManager.init();
 
             List<AudioSourceManager> sources = playerManager.getSourceManagers();
-            int spotifyIndex = indexOf(sources, "spotify");
+            int spotifyIndex = indexOfSource(sources, "spotify");
             assertInstanceOf(SpotifyAudioSourceManager.class, sources.get(spotifyIndex));
-            assertTrue(spotifyIndex < indexOf(sources, "http"));
+            assertTrue(spotifyIndex < indexOfSource(sources, "http"));
             assertInstanceOf(SpotifyAudioTrack.class,
                     playerManager.loadItemSync(new AudioReference(SPOTIFY_URL, null)));
         }
@@ -330,17 +329,49 @@ class PlayerManagerTest {
             playerManager.init();
 
             List<AudioSourceManager> sources = playerManager.getSourceManagers();
-            assertInstanceOf(SpotifyDisabledSourceManager.class, sources.get(indexOf(sources, "spotify")));
+            assertInstanceOf(SpotifyDisabledSourceManager.class, sources.get(indexOfSource(sources, "spotify")));
         }
 
-        private int indexOf(List<AudioSourceManager> sources, String name) {
-            for (int i = 0; i < sources.size(); i++) {
-                if (name.equals(sources.get(i).getSourceName())) {
-                    return i;
+        @Test
+        @DisplayName("Spotify enabled with a lavaplayer proxy: the Spotify manager's requests go through the proxy")
+        void enabledSpotifyUsesLavaplayerProxy() throws Exception {
+            try (MockWebServer proxy = new MockWebServer()) {
+                proxy.enqueue(new MockResponse().setBody("via proxy"));
+                proxy.start();
+                SpotifyWebValuesProvider values = new SpotifyWebValuesProvider(SpotifyWebValues.bundled());
+                when(bot.getSpotify()).thenReturn(new SpotifyService(values, SpotifyLogin.disabled(),
+                        mock(SpotifyApiClient.class)));
+                when(config.isSpotifyEnabled()).thenReturn(true);
+                when(config.proxyLavaplayer()).thenReturn(true);
+                when(config.hasProxy()).thenReturn(true);
+                when(config.getProxyHost()).thenReturn(proxy.getHostName());
+                when(config.getProxyPort()).thenReturn(proxy.getPort());
+
+                playerManager.init();
+
+                SpotifyAudioSourceManager spotify = playerManager.source(SpotifyAudioSourceManager.class);
+                assertNotNull(spotify);
+                try (HttpInterface http = spotify.getHttpInterface();
+                     CloseableHttpResponse response = http.execute(new HttpGet("http://spotify-proxy-check.invalid/probe"))) {
+                    assertEquals("via proxy", EntityUtils.toString(response.getEntity()));
                 }
+                RecordedRequest request = proxy.takeRequest(5, TimeUnit.SECONDS);
+                assertNotNull(request, "the request never reached the configured proxy");
+                assertTrue(request.getRequestLine().contains("spotify-proxy-check.invalid"),
+                        () -> "expected an absolute-URI proxy request, got " + request.getRequestLine());
+            } finally {
+                playerManager.shutdown();
             }
-            return -1;
         }
+    }
+
+    private static int indexOfSource(List<AudioSourceManager> sources, String name) {
+        for (int i = 0; i < sources.size(); i++) {
+            if (name.equals(sources.get(i).getSourceName())) {
+                return i;
+            }
+        }
+        return -1;
     }
 
     @Nested

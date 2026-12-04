@@ -55,12 +55,14 @@ class SpotifyServiceTest
     }
 
     @Test
-    @DisplayName("create with login off builds a disabled login, never working")
-    void createLoginOff()
+    @DisplayName("create with login off builds a disabled login, even with a cookie file present")
+    void createLoginOff(@TempDir Path dir) throws Exception
     {
         when(config.isSpotifyLoginEnabled()).thenReturn(false);
+        Path cookie = dir.resolve("spotifycookie.txt");
+        Files.writeString(cookie, "cookie-value");
 
-        SpotifyService service = SpotifyService.create(bot);
+        SpotifyService service = SpotifyService.create(config, dir.resolve("spotify-values.json"), cookie);
 
         assertEquals(SpotifyLogin.State.OFF, service.login().state());
         assertFalse(service.isLoginWorking());
@@ -69,14 +71,40 @@ class SpotifyServiceTest
     }
 
     @Test
-    @DisplayName("create with login on builds a real login")
-    void createLoginOn()
+    @DisplayName("create with login on and no cookie file: NO_COOKIE")
+    void createLoginOnNoCookie(@TempDir Path dir)
     {
         when(config.isSpotifyLoginEnabled()).thenReturn(true);
 
-        SpotifyService service = SpotifyService.create(bot);
+        SpotifyService service = SpotifyService.create(config, dir.resolve("spotify-values.json"),
+                dir.resolve("spotifycookie.txt"));
 
-        assertNotEquals(SpotifyLogin.State.OFF, service.login().state());
+        assertEquals(SpotifyLogin.State.NO_COOKIE, service.login().state());
+        assertFalse(service.isLoginWorking());
+    }
+
+    @Test
+    @DisplayName("create with login on and a cookie file: OK, and working")
+    void createLoginOnWithCookie(@TempDir Path dir) throws Exception
+    {
+        when(config.isSpotifyLoginEnabled()).thenReturn(true);
+        Path cookie = dir.resolve("spotifycookie.txt");
+        Files.writeString(cookie, "cookie-value");
+
+        SpotifyService service = SpotifyService.create(config, dir.resolve("spotify-values.json"), cookie);
+
+        assertEquals(SpotifyLogin.State.OK, service.login().state());
+        assertTrue(service.isLoginWorking());
+    }
+
+    @Test
+    @DisplayName("create(bot) reads the bot's config")
+    void createFromBot()
+    {
+        when(config.isSpotifyLoginEnabled()).thenReturn(false);
+
+        assertEquals(SpotifyLogin.State.OFF, SpotifyService.create(bot).login().state());
+        verify(bot, atLeastOnce()).getConfig();
     }
 
     @Test

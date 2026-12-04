@@ -34,6 +34,7 @@ import com.sedmelluq.discord.lavaplayer.track.AudioItem;
 import com.sedmelluq.discord.lavaplayer.track.AudioPlaylist;
 import com.sedmelluq.discord.lavaplayer.track.AudioReference;
 import com.sedmelluq.discord.lavaplayer.track.AudioTrack;
+import com.sedmelluq.discord.lavaplayer.track.AudioTrackInfo;
 import com.sedmelluq.discord.lavaplayer.track.BasicAudioPlaylist;
 import com.sedmelluq.discord.lavaplayer.track.DecodedTrackHolder;
 import org.junit.jupiter.api.AfterEach;
@@ -46,8 +47,13 @@ import org.junit.jupiter.params.provider.ValueSource;
 
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
+import java.io.DataInputStream;
+import java.io.DataOutputStream;
+import java.io.IOException;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.BooleanSupplier;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
@@ -304,9 +310,31 @@ class SpotifyAudioSourceManagerTest
     @DisplayName("Errors")
     class Errors
     {
+        private static final String PLAYLIST_PRIVATE =
+                "That Spotify playlist is private or doesn't exist. Make it public, or the bot owner can turn on Spotify login.";
+        private static final String PLAYLIST_HIDDEN =
+                "The bot's Spotify account can't see that playlist. Share it with that account or make it public.";
+        private static final String TRACK_MISSING = "That Spotify track doesn't exist or isn't available.";
+        private static final String ALBUM_MISSING = "That Spotify album doesn't exist or isn't available.";
+
+        private final List<SpotifyAudioSourceManager> extra = new ArrayList<>();
+
+        @AfterEach
+        void shutDownExtra()
+        {
+            extra.forEach(SpotifyAudioSourceManager::shutdown);
+        }
+
         private SpotifyAudioSourceManager withLogin(boolean working)
         {
-            return new SpotifyAudioSourceManager(client, () -> working, 0);
+            return withLogin(() -> working);
+        }
+
+        private SpotifyAudioSourceManager withLogin(BooleanSupplier working)
+        {
+            SpotifyAudioSourceManager source = new SpotifyAudioSourceManager(client, working, 0);
+            extra.add(source);
+            return source;
         }
 
         private FriendlyException playlistFails(SpotifyAudioSourceManager source, Kind kind) throws Exception
@@ -323,28 +351,21 @@ class SpotifyAudioSourceManagerTest
         @DisplayName("private or missing playlist, login off")
         void privatePlaylistLoginOff() throws Exception
         {
-            assertEquals("That Spotify playlist is private or doesn't exist. Make it public, or the bot owner can turn on Spotify login.",
-                    playlistFails(manager, Kind.NOT_FOUND_OR_PRIVATE).getMessage());
+            assertEquals(PLAYLIST_PRIVATE, playlistFails(manager, Kind.NOT_FOUND_OR_PRIVATE).getMessage());
         }
 
         @Test
         @DisplayName("private or missing playlist, login on but not working")
         void privatePlaylistLoginBroken() throws Exception
         {
-            SpotifyAudioSourceManager source = withLogin(false);
-            assertEquals("That Spotify playlist is private or doesn't exist. Make it public, or the bot owner can turn on Spotify login.",
-                    playlistFails(source, Kind.NOT_FOUND_OR_PRIVATE).getMessage());
-            source.shutdown();
+            assertEquals(PLAYLIST_PRIVATE, playlistFails(withLogin(false), Kind.NOT_FOUND_OR_PRIVATE).getMessage());
         }
 
         @Test
         @DisplayName("private playlist, login on and working, still not readable")
         void privatePlaylistLoginWorking() throws Exception
         {
-            SpotifyAudioSourceManager source = withLogin(true);
-            assertEquals("The bot's Spotify account can't see that playlist. Share it with that account or make it public.",
-                    playlistFails(source, Kind.NOT_FOUND_OR_PRIVATE).getMessage());
-            source.shutdown();
+            assertEquals(PLAYLIST_HIDDEN, playlistFails(withLogin(true), Kind.NOT_FOUND_OR_PRIVATE).getMessage());
         }
 
         @Test
@@ -352,31 +373,85 @@ class SpotifyAudioSourceManagerTest
         void loginStateReadAfterCall() throws Exception
         {
             AtomicBoolean working = new AtomicBoolean(false);
-            SpotifyAudioSourceManager source = new SpotifyAudioSourceManager(client, working::get, 0);
+            SpotifyAudioSourceManager source = withLogin(working::get);
             when(client.playlist(any(HttpInterface.class), eq(PLAYLIST_ID))).thenAnswer(inv ->
             {
                 working.set(true);
                 throw new SpotifyException(Kind.NOT_FOUND_OR_PRIVATE, "detail");
             });
 
-            assertEquals("The bot's Spotify account can't see that playlist. Share it with that account or make it public.",
-                    loadFails(source, PLAYLIST_URL).getMessage());
-            source.shutdown();
+            assertEquals(PLAYLIST_HIDDEN, loadFails(source, PLAYLIST_URL).getMessage());
+        }
+
+        private void trackAndAlbumThrow(Kind kind) throws Exception
+        {
+            when(client.track(any(HttpInterface.class), eq(TRACK_ID))).thenThrow(new SpotifyException(kind, "detail"));
+            when(client.album(any(HttpInterface.class), eq(ALBUM_ID))).thenThrow(new SpotifyException(kind, "detail"));
         }
 
         @Test
-        @DisplayName("missing track and album name the link's type")
-        void privateTrackAndAlbum() throws Exception
+        @DisplayName("missing track and album, login off: no mention of login")
+        void missingTrackAndAlbumLoginOff() throws Exception
         {
-            when(client.track(any(HttpInterface.class), eq(TRACK_ID)))
-                    .thenThrow(new SpotifyException(Kind.NOT_FOUND_OR_PRIVATE, "detail"));
-            when(client.album(any(HttpInterface.class), eq(ALBUM_ID)))
-                    .thenThrow(new SpotifyException(Kind.NOT_FOUND_OR_PRIVATE, "detail"));
+            trackAndAlbumThrow(Kind.NOT_FOUND_OR_PRIVATE);
 
-            assertEquals("That Spotify track is private or doesn't exist. Make it public, or the bot owner can turn on Spotify login.",
-                    loadFails(manager, TRACK_URL).getMessage());
-            assertEquals("That Spotify album is private or doesn't exist. Make it public, or the bot owner can turn on Spotify login.",
-                    loadFails(manager, ALBUM_URL).getMessage());
+            assertEquals(TRACK_MISSING, loadFails(manager, TRACK_URL).getMessage());
+            assertEquals(ALBUM_MISSING, loadFails(manager, ALBUM_URL).getMessage());
+        }
+
+        @Test
+        @DisplayName("missing track and album, login working: same reply, and the login state is not consulted")
+        void missingTrackAndAlbumLoginWorking() throws Exception
+        {
+            trackAndAlbumThrow(Kind.NOT_FOUND_OR_PRIVATE);
+            AtomicBoolean consulted = new AtomicBoolean();
+            SpotifyAudioSourceManager source = withLogin(() ->
+            {
+                consulted.set(true);
+                return true;
+            });
+
+            assertEquals(TRACK_MISSING, loadFails(source, TRACK_URL).getMessage());
+            assertEquals(ALBUM_MISSING, loadFails(source, ALBUM_URL).getMessage());
+            assertFalse(consulted.get(), "track and album replies must not depend on the login");
+        }
+
+        @Test
+        @DisplayName("LOGIN_REQUIRED on a playlist uses the playlist wording for the login state")
+        void loginRequiredPlaylist() throws Exception
+        {
+            assertEquals(PLAYLIST_PRIVATE, playlistFails(manager, Kind.LOGIN_REQUIRED).getMessage());
+        }
+
+        @Test
+        @DisplayName("LOGIN_REQUIRED on a playlist with a working login")
+        void loginRequiredPlaylistLoginWorking() throws Exception
+        {
+            assertEquals(PLAYLIST_HIDDEN, playlistFails(withLogin(true), Kind.LOGIN_REQUIRED).getMessage());
+        }
+
+        @Test
+        @DisplayName("LOGIN_REQUIRED on a track or album uses the track/album wording")
+        void loginRequiredTrackAndAlbum() throws Exception
+        {
+            trackAndAlbumThrow(Kind.LOGIN_REQUIRED);
+
+            assertEquals(TRACK_MISSING, loadFails(manager, TRACK_URL).getMessage());
+            assertEquals(ALBUM_MISSING, loadFails(manager, ALBUM_URL).getMessage());
+        }
+
+        @Test
+        @DisplayName("an unexpected exception becomes a FAULT with the changed-link reply")
+        void unexpectedExceptionIsFault() throws Exception
+        {
+            IllegalStateException cause = new IllegalStateException("boom");
+            when(client.track(any(HttpInterface.class), eq(TRACK_ID))).thenThrow(cause);
+
+            FriendlyException e = loadFails(manager, TRACK_URL);
+
+            assertEquals("Couldn't read that Spotify link right now.", e.getMessage());
+            assertEquals(FriendlyException.Severity.FAULT, e.severity);
+            assertSame(cause, e.getCause());
         }
 
         @Test
@@ -461,6 +536,21 @@ class SpotifyAudioSourceManagerTest
 
             assertEquals(song, decoded.song());
             assertEquals(song.artistsJoined(), decoded.getInfo().author);
+        }
+
+        @ParameterizedTest
+        @ValueSource(ints = {-1, 1001, Integer.MAX_VALUE})
+        @DisplayName("decode rejects an out-of-range artist count before allocating")
+        void decodeRejectsBadArtistCount(int count) throws Exception
+        {
+            ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+            DataOutputStream out = new DataOutputStream(bytes);
+            out.writeByte(1);
+            out.writeInt(count);
+            AudioTrackInfo info = new AudioTrackInfo("Title", "A", 1000L, TRACK_ID, false, TRACK_URL);
+
+            assertThrows(IOException.class, () -> manager.decodeTrack(info,
+                    new DataInputStream(new ByteArrayInputStream(bytes.toByteArray()))));
         }
 
         @Test

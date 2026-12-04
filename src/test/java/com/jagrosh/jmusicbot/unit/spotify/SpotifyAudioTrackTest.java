@@ -208,7 +208,7 @@ class SpotifyAudioTrackTest
 
         FriendlyException e = assertThrows(FriendlyException.class, () -> track.process(executor));
 
-        assertNotNull(e.getMessage());
+        assertEquals(NOT_MATCHED, e.getMessage());
         assertEquals(FriendlyException.Severity.COMMON, e.severity);
     }
 

@@ -80,6 +80,13 @@ public class SpotifyAudioSourceManager implements AudioSourceManager, HttpConfig
     static final String LIKED_NEEDS_LOGIN = "Liked Songs needs Spotify login, which isn't set up on this bot.";
     static final String LOGIN_REJECTED = "Spotify login stopped working. The bot owner needs to log in again.";
     static final String NETWORK = "Couldn't reach Spotify right now, try again in a minute.";
+    static final String PLAYLIST_PRIVATE_OR_MISSING =
+            "That Spotify playlist is private or doesn't exist. Make it public, or the bot owner can turn on Spotify login.";
+    static final String PLAYLIST_HIDDEN_FROM_LOGIN =
+            "The bot's Spotify account can't see that playlist. Share it with that account or make it public.";
+
+    /** Spotify caps a track's artists far below this; more means a corrupt encoding. */
+    private static final int MAX_ENCODED_ARTISTS = 1000;
 
     private final SpotifyApiClient client;
     private final BooleanSupplier loginWorking;
@@ -188,22 +195,27 @@ public class SpotifyAudioSourceManager implements AudioSourceManager, HttpConfig
         return switch(kind)
         {
             case NOT_FOUND_OR_PRIVATE -> notFound(type);
+            case LOGIN_REQUIRED -> type == SpotifyLink.Type.LIKED ? LIKED_NEEDS_LOGIN : notFound(type);
             case RATE_LIMITED -> RATE_LIMITED;
             case CHANGED -> CHANGED;
-            case LOGIN_REQUIRED -> LIKED_NEEDS_LOGIN;
             case LOGIN_REJECTED -> LOGIN_REJECTED;
             case NETWORK -> NETWORK;
         };
     }
 
+    /**
+     * Tracks and albums are only ever read anonymously, so the login can't help and isn't
+     * mentioned. Playlists (and Liked Songs) are retried with a working login, so their reply
+     * depends on whether there is one.
+     */
     private String notFound(SpotifyLink.Type type)
     {
-        String noun = type == SpotifyLink.Type.TRACK || type == SpotifyLink.Type.ALBUM
-                ? type.name().toLowerCase(Locale.ROOT)
-                : "playlist";
-        if(loginWorking.getAsBoolean())
-            return "The bot's Spotify account can't see that " + noun + ". Share it with that account or make it public.";
-        return "That Spotify " + noun + " is private or doesn't exist. Make it public, or the bot owner can turn on Spotify login.";
+        return switch(type)
+        {
+            case TRACK, ALBUM -> "That Spotify " + type.name().toLowerCase(Locale.ROOT)
+                    + " doesn't exist or isn't available.";
+            default -> loginWorking.getAsBoolean() ? PLAYLIST_HIDDEN_FROM_LOGIN : PLAYLIST_PRIVATE_OR_MISSING;
+        };
     }
 
     @Override
@@ -234,7 +246,9 @@ public class SpotifyAudioSourceManager implements AudioSourceManager, HttpConfig
             throw new IOException("Unknown Spotify track encoding version " + version);
 
         int count = input.readInt();
-        List<String> artists = new ArrayList<>(Math.max(0, count));
+        if(count < 0 || count > MAX_ENCODED_ARTISTS)
+            throw new IOException("Invalid Spotify track artist count " + count);
+        List<String> artists = new ArrayList<>(count);
         for(int i = 0; i < count; i++)
             artists.add(input.readUTF());
 

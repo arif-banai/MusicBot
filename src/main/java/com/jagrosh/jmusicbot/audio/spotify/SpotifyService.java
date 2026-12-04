@@ -19,6 +19,8 @@ import com.jagrosh.jmusicbot.Bot;
 import com.jagrosh.jmusicbot.BotConfig;
 import com.jagrosh.jmusicbot.utils.OtherUtil;
 
+import java.nio.file.Path;
+
 /**
  * Everything Spotify support shares across guilds: the web values, the login and the API
  * client. One per bot, and only when {@code playback.spotify.enabled} is on; {@link Bot#getSpotify()}
@@ -59,10 +61,20 @@ public class SpotifyService
      */
     public static SpotifyService create(Bot bot)
     {
-        BotConfig config = bot.getConfig();
-        SpotifyWebValuesProvider values = SpotifyWebValuesProvider.load(OtherUtil.getPath(VALUES_OVERRIDE_FILE));
+        return create(bot.getConfig(), OtherUtil.getPath(VALUES_OVERRIDE_FILE), OtherUtil.getPath(COOKIE_FILE));
+    }
+
+    /**
+     * Builds the service from {@code config} and the given files.
+     *
+     * @param valuesOverrideFile the optional {@code spotify-values.json}; need not exist
+     * @param cookieFile {@code spotifycookie.txt}; need not exist, and never read when login is off
+     */
+    public static SpotifyService create(BotConfig config, Path valuesOverrideFile, Path cookieFile)
+    {
+        SpotifyWebValuesProvider values = SpotifyWebValuesProvider.load(valuesOverrideFile);
         SpotifyLogin login = config.isSpotifyLoginEnabled()
-                ? new SpotifyLogin(OtherUtil.getPath(COOKIE_FILE), values)
+                ? new SpotifyLogin(cookieFile, values)
                 : SpotifyLogin.disabled();
         SpotifyApiClient client = new SpotifyApiClient(values, login, config.getSpotifyMaxTracks());
         return new SpotifyService(values, login, client);
