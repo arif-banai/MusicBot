@@ -32,7 +32,9 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
@@ -79,6 +81,8 @@ public class SpotifyPlayback
     public static final Duration MENU_DEADLINE = Duration.ofSeconds(60);
     /** Songs whose pick is remembered for this run (repeat, re-queue), least recently used dropped first. */
     static final int MAX_REMEMBERED_PICKS = 2000;
+    /** Turns replaced by another song's turn, kept until their placeholder's end settles them. */
+    static final int MAX_ABANDONED_TURNS = 8;
 
     static final String STOPPED = "Stopped.";
     static final String NOT_NEXT = "This song isn't next any more.";
@@ -107,6 +111,13 @@ public class SpotifyPlayback
     private Lookup ahead;
     /** The song whose turn it is, while its pick is pending. Guarded by this. */
     private Turn turn;
+    /**
+     * Turns replaced by a newer turn ("play now" over a waiting song). Their placeholder is being
+     * replaced, so their pick is only abandoned at first (see {@link #pickNow}); the placeholder's
+     * own end ({@link #drop}) then cancels it, so its waiting {@code process} never blocks forever.
+     * Guarded by this.
+     */
+    private final List<Turn> abandoned = new ArrayList<>();
     /** Removes a song from the queue when "Skip this song" is picked one song ahead. */
     private volatile Consumer<SpotifyAudioTrack> onSkipChosen = track -> { };
 
@@ -250,6 +261,7 @@ public class SpotifyPlayback
         AudioTrack template;
         Turn mine = null;
         Turn replaced;
+        Turn evicted = null;
         Lookup stale = null;
         boolean menuWasOpen = false;
         synchronized (this)
@@ -257,12 +269,18 @@ public class SpotifyPlayback
             replaced = turn;
             turn = null;
             if (replaced != null)
+            {
                 markDropped(replaced, SKIPPED);
+                abandoned.add(replaced);
+                if (abandoned.size() > MAX_ABANDONED_TURNS)
+                    evicted = abandoned.remove(0); // its placeholder ended long ago
+            }
             template = picks.get(track.song().id());
             if (template == null)
             {
                 Lookup lookup;
-                if (ahead != null && sameSong(ahead.track, track))
+                // A failed search ahead of time is searched again now, rather than skipping the song.
+                if (ahead != null && sameSong(ahead.track, track) && !ahead.resolution.isCompletedExceptionally())
                 {
                     lookup = ahead;
                 }
@@ -281,8 +299,11 @@ public class SpotifyPlayback
         // A turn replaced by a "play now": its placeholder is about to be replaced (REPLACED end,
         // interrupted), so its pick is only abandoned, not cancelled: a cancelled pick would fail
         // the placeholder, and that failure's end could pull the queue before the replace lands.
+        // That REPLACED end reaches drop(), which cancels it then.
         if (replaced != null)
             closeMenu(replaced.lookup);
+        if (evicted != null)
+            evicted.result.cancel(false);
         if (stale != null)
             closeMenu(stale);
         if (template != null)
@@ -335,11 +356,13 @@ public class SpotifyPlayback
 
     /**
      * The song's turn ended without its pick being used (skipped, stopped, replaced): drops the
-     * pending pick quietly, closing its menu. Does nothing for any other track.
+     * pending pick quietly, closing its menu. A pick abandoned when another song's turn replaced
+     * this one is cancelled here too. Does nothing for any other track.
      */
     public void drop(SpotifyAudioTrack track)
     {
         Turn dropped = null;
+        List<Turn> replaced = new ArrayList<>();
         synchronized (this)
         {
             if (turn != null && turn.track == track)
@@ -348,9 +371,18 @@ public class SpotifyPlayback
                 turn = null;
                 markDropped(dropped, SKIPPED);
             }
+            abandoned.removeIf(old ->
+            {
+                boolean mine = old.track == track;
+                if (mine)
+                    replaced.add(old);
+                return mine;
+            });
         }
         if (dropped != null)
             settleDropped(dropped);
+        for (Turn old : replaced)
+            old.result.cancel(false); // its placeholder has ended: nothing can wait on it any more
     }
 
     /**
@@ -360,6 +392,7 @@ public class SpotifyPlayback
     {
         Turn dropped;
         Lookup stale;
+        List<Turn> replaced;
         synchronized (this)
         {
             dropped = turn;
@@ -370,11 +403,15 @@ public class SpotifyPlayback
                 markDropped(dropped, STOPPED);
             if (stale != null)
                 markDropped(stale, STOPPED);
+            replaced = new ArrayList<>(abandoned);
+            abandoned.clear();
         }
         if (dropped != null)
             settleDropped(dropped);
         if (stale != null)
             closeMenu(stale);
+        for (Turn old : replaced)
+            old.result.cancel(false);
     }
 
     /** @return "Couldn't find <title> by <artists> on YouTube, skipping." */
@@ -580,6 +617,7 @@ public class SpotifyPlayback
             if (turn == current)
                 turn = null;
             current.dropped = true; // settled
+            current.lookup.dropped = true; // a menu posted from now on is closed by postMenu
         }
         current.result.complete(cloneFor(current.track, template));
     }
@@ -593,6 +631,9 @@ public class SpotifyPlayback
             if (turn == current)
                 turn = null;
             current.dropped = true; // settled: a second outcome (e.g. a deadline timer) does nothing
+            // A menu reserved for this song but posted only after this (the turn came while it was
+            // being posted) is closed by postMenu with this sentence, instead of staying open.
+            markDropped(current.lookup, message);
         }
         LOGGER.debug("Spotify: skipping {} in guild {}: {}", current.track.song().id(), guildId, message);
         if (post)

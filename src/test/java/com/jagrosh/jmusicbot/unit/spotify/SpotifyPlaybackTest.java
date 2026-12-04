@@ -495,9 +495,82 @@ class SpotifyPlaybackTest
     }
 
     @Nested
-    @DisplayName("Skip this song")
-    class SkipChosen
+    @DisplayName("Carried from the Task 9 review")
+    class Carried
     {
+        @Test
+        @DisplayName("a turn replaced by another song's turn is only abandoned, then settled by its own drop")
+        void abandonedTurnSettledOnDrop()
+        {
+            resolves(SONG, new CompletableFuture<>());
+            resolves(OTHER, new CompletableFuture<>());
+            SpotifyPlayback playback = playback();
+            SpotifyAudioTrack first = queued(SONG);
+            CompletableFuture<AudioTrack> abandoned = playback.pickNow(first, true);
+
+            CompletableFuture<AudioTrack> replacing = playback.pickNow(queued(OTHER), true);
+            assertFalse(abandoned.isDone(), "not failed while the replace is still landing");
+
+            playback.drop(first); // the replaced placeholder's REPLACED end
+            assertTrue(abandoned.isDone(), "its waiting placeholder must never block forever");
+            assertFalse(replacing.isDone());
+            assertTrue(posts.isEmpty());
+        }
+
+        @Test
+        @DisplayName("cancelAll also settles abandoned turns")
+        void cancelAllSettlesAbandoned()
+        {
+            resolves(SONG, new CompletableFuture<>());
+            resolves(OTHER, new CompletableFuture<>());
+            SpotifyPlayback playback = playback();
+            CompletableFuture<AudioTrack> abandoned = playback.pickNow(queued(SONG), true);
+            CompletableFuture<AudioTrack> replacing = playback.pickNow(queued(OTHER), true);
+
+            playback.cancelAll();
+
+            assertTrue(abandoned.isDone());
+            assertTrue(replacing.isDone());
+        }
+
+        @Test
+        @DisplayName("a menu posted after its song's turn already settled is closed, not left open")
+        void lateMenuClosedAfterTurnSettled()
+        {
+            resolves(SONG, CompletableFuture.completedFuture(unsure()));
+            SpotifyPlayback playback = playback(menu, true, Duration.ofSeconds(30));
+            SpotifyAudioTrack head = queued(SONG);
+            List<CompletableFuture<AudioTrack>> pick = new ArrayList<>();
+            // The song's turn arrives between reserving the menu and posting it.
+            menu.beforeOpen = () -> pick.add(playback.pickNow(head, true));
+
+            playback.prefetch(head);
+
+            assertEquals("No one picked a match for Song, skipped.", failureMessage(pick.get(0)));
+            assertEquals(1, menu.opened.size());
+            assertEquals("close:No one picked a match for Song, skipped.", menu.events.get(menu.events.size() - 1),
+                    "the menu posted late must be closed after it was posted: " + menu.events);
+        }
+
+        @Test
+        @DisplayName("a failed ahead-of-time search is searched again at the song's turn")
+        void failedAheadSearchRetried() throws Exception
+        {
+            CompletableFuture<Resolution> failed = CompletableFuture.failedFuture(new FriendlyException(
+                    "Couldn't search YouTube for Song.", FriendlyException.Severity.COMMON, null));
+            CompletableFuture<Resolution> found = CompletableFuture.completedFuture(new Confident(video("dQw4w9WgXcQ")));
+            when(resolver.resolve(SONG)).thenReturn(failed, found);
+            SpotifyPlayback playback = playback();
+            SpotifyAudioTrack head = queued(SONG);
+
+            playback.prefetch(head);
+            AudioTrack picked = playback.pickNow(head, true).get(2, TimeUnit.SECONDS);
+
+            assertEquals("dQw4w9WgXcQ", picked.getIdentifier());
+            verify(resolver, times(2)).resolve(SONG);
+            assertTrue(posts.isEmpty());
+        }
+
         @Test
         @DisplayName("Skip this song on a menu asked one song ahead hands the queued song to the skip handler")
         void skipAheadRemovesQueuedSong()

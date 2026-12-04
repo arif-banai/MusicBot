@@ -1915,7 +1915,7 @@ public class AudioHandlerTest extends TestBase {
             }
         }
 
-        // ---- Task 10: pick-a-match menu and queue changes ----
+        // ---- Task 10: pick-a-match menu, queue changes, and the carried play-now fixes ----
 
         private com.jagrosh.jmusicbot.audio.spotify.SpotifyMatchPrompt menu()
         {
@@ -1929,6 +1929,28 @@ public class AudioHandlerTest extends TestBase {
         {
             return new com.jagrosh.jmusicbot.audio.spotify.SpotifyMatchResolver.Unsure(List.of(
                     new com.jagrosh.jmusicbot.audio.spotify.SpotifyMatchResolver.Candidate(video("cand0000000"), 0.8, null)));
+        }
+
+        /** Runs the placeholder's process() on its own thread; completes with what it threw (or null). */
+        private CompletableFuture<Throwable> processInBackground(SpotifyAudioTrack placeholder)
+        {
+            LocalAudioTrackExecutor executor = mock(LocalAudioTrackExecutor.class);
+            CompletableFuture<Throwable> done = new CompletableFuture<>();
+            Thread thread = new Thread(() ->
+            {
+                try
+                {
+                    placeholder.process(executor);
+                    done.complete(null);
+                }
+                catch (Throwable t)
+                {
+                    done.complete(t);
+                }
+            }, "placeholder-process");
+            thread.setDaemon(true);
+            thread.start();
+            return done;
         }
 
         @Test
@@ -2013,6 +2035,61 @@ public class AudioHandlerTest extends TestBase {
             assertEquals("Other", audioHandler.getQueue().get(0).getTrack().getInfo().title);
             verify(resolver).resolve(other); // the new next song is searched
             verify(audioPlayer, never()).stopTrack();
+        }
+
+        @Test
+        @DisplayName("play now with a Spotify song waiting for its pick: the pick isn't cancelled before the replace is armed")
+        void playNowWithPendingPlaceholder() throws Exception
+        {
+            CompletableFuture<Resolution> search = new CompletableFuture<>();
+            when(resolver.resolve(song)).thenReturn(search);
+            QueuedTrack q = queued(song);
+            SpotifyAudioTrack placeholder = (SpotifyAudioTrack) q.getTrack();
+            audioHandler.addTrack(q);
+            when(audioPlayer.getPlayingTrack()).thenReturn(placeholder);
+            CompletableFuture<Throwable> processing = processInBackground(placeholder);
+
+            Object token = audioHandler.beginQueueReplacement();
+
+            Thread.sleep(150);
+            assertFalse(processing.isDone(),
+                    "cancelling here would fail the placeholder, whose end could pull the old queue before the replace lands");
+
+            FakeSourceTrack replacement = video("replacement");
+            replacement.setUserData(requestMetadata());
+            audioHandler.addTrack(new QueuedTrack(replacement, requestMetadata()));
+            assertTrue(audioHandler.replaceCurrentTrackIfStillPlaying(token, placeholder));
+            assertSame(replacement, lastPlayed());
+            audioHandler.onTrackEnd(audioPlayer, placeholder, AudioTrackEndReason.REPLACED);
+
+            assertNotNull(processing.get(2, TimeUnit.SECONDS), "the replaced placeholder's wait ends");
+            search.complete(new Confident(video("dQw4w9WgXcQ")));
+            assertSame(replacement, lastPlayed());
+            verify(audioPlayer, times(2)).playTrack(any());
+            verify(channel, never()).sendMessage(anyString());
+        }
+
+        @Test
+        @DisplayName("a Spotify song replaced by another Spotify song: the replaced placeholder's wait ends at its REPLACED end")
+        void replacedPlaceholderWaitEnds() throws Exception
+        {
+            CompletableFuture<Resolution> first = new CompletableFuture<>();
+            when(resolver.resolve(song)).thenReturn(first);
+            when(resolver.resolve(other)).thenReturn(new CompletableFuture<>());
+            QueuedTrack q = queued(song);
+            SpotifyAudioTrack placeholder = (SpotifyAudioTrack) q.getTrack();
+            audioHandler.addTrack(q);
+            when(audioPlayer.getPlayingTrack()).thenReturn(placeholder);
+            CompletableFuture<Throwable> processing = processInBackground(placeholder);
+
+            QueuedTrack replacing = queued(other);
+            audioHandler.playNowReplacingCurrent(replacing);
+            audioHandler.onTrackEnd(audioPlayer, placeholder, AudioTrackEndReason.REPLACED);
+
+            assertNotNull(processing.get(2, TimeUnit.SECONDS), "never blocks forever");
+            first.complete(new Confident(video("dQw4w9WgXcQ")));
+            assertSame(replacing.getTrack(), lastPlayed());
+            verify(channel, never()).sendMessage(anyString());
         }
 
         private AudioTrack pollUntil(AudioPlayer player, java.util.function.Predicate<AudioTrack> done) throws Exception

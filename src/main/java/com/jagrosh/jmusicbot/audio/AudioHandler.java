@@ -312,7 +312,6 @@ public class AudioHandler extends AudioEventAdapter implements AudioSendHandler
         resetYtDlpHandoff();
         cancelYtDlpPrompt();
         cancelYtDlpDownloads();
-        cancelSpotifyPicks();
         Object token = new Object();
         synchronized (replacementLock)
         {
@@ -320,6 +319,11 @@ public class AudioHandler extends AudioEventAdapter implements AudioSendHandler
             queue.clear();
             defaultQueue.clear();
         }
+        // Spotify: only the pick for the next song (now cleared away) is dropped. A Spotify song
+        // waiting for its pick right now keeps waiting: cancelling it would fail its placeholder,
+        // and that failure's end could pull the queue before the replace lands. Its REPLACED end
+        // drops the pick instead (or, if nothing replaces it, it plays as usual).
+        onQueueChanged();
         clearQueuedMatchSuggestions();
         return token;
     }
