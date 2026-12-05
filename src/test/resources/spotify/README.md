@@ -10,9 +10,9 @@ Sanitising: access tokens are replaced with `TEST_ACCESS_TOKEN`. The embed page'
 `correlationId` equals the `sp_t` cookie Spotify set, so it is zeroed. In token bodies,
 `_notes` and the 400 body's `trace` are replaced with `"(trimmed)"`.
 
-Personal data: every Spotify user other than the owner of the 303-song playlist
-(`spotify:user:124192786`) has `name`/`username` set to `test-user`, `uri` set to
-`spotify:user:test-user`, and `avatar`/`socialHandle` set to null. This covers the
+Personal data: every Spotify user has `name`/`username` set to `test-user`, `uri` set to
+`spotify:user:test-user`, and `avatar`/`socialHandle` set to null. This covers the owner and
+every `addedBy` of the 303-song playlist (`playlist-page1.json`, `playlist-page2.json`), the
 collaborator in `playlist-page1.json` `members` and every `addedBy` in the local/unavailable
 fixture. The small creator's podcast episode in that fixture also has its titles,
 description, show, publisher, uris and cover URLs replaced with `test-…` placeholders. No

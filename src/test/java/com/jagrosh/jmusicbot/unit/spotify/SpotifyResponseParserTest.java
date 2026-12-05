@@ -111,7 +111,7 @@ class SpotifyResponseParserTest
     {
         SpotifyPage first = SpotifyResponseParser.playlistPage(fixture("playlist-page1.json"));
         assertEquals("Millennial Nostalgia Road Trip", first.name());
-        assertEquals("124192786", first.owner());
+        assertEquals("test-user", first.owner());
         assertEquals(303, first.total());
         assertEquals(200, first.songs().size());
 
