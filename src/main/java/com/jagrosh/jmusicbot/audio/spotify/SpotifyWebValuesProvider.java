@@ -30,7 +30,9 @@ import java.util.Optional;
  *
  * <p>At startup a valid override file next to the bot wins over the bundled values, whatever
  * its version: it is the owner's local fix. After that, {@link #offer(SpotifyWebValues)} only
- * accepts values with a higher version, so an auto-update never rolls the bot back.
+ * accepts values with a higher version, so an auto-update never rolls the bot back. A GitHub
+ * update that supersedes override-sourced values is expected (a newer repo version means the
+ * override is stale) and is noted at INFO, once.
  *
  * <p>When a request shows the values have gone stale (e.g. a rotated persisted-query hash),
  * the API client calls {@link #requestRefresh()}, which runs the hook set by the auto-updater
@@ -44,10 +46,18 @@ public final class SpotifyWebValuesProvider
 
     private volatile SpotifyWebValues current;
     private volatile Runnable refreshHook;
+    /** Whether {@link #current} came from the local override file (so a GitHub update replacing it is worth a note). */
+    private volatile boolean currentIsOverride;
 
     public SpotifyWebValuesProvider(SpotifyWebValues initial)
     {
+        this(initial, false);
+    }
+
+    private SpotifyWebValuesProvider(SpotifyWebValues initial, boolean fromOverride)
+    {
         this.current = initial;
+        this.currentIsOverride = fromOverride;
     }
 
     /**
@@ -58,7 +68,8 @@ public final class SpotifyWebValuesProvider
      */
     public static SpotifyWebValuesProvider load(@Nullable Path overrideFile)
     {
-        return new SpotifyWebValuesProvider(readOverride(overrideFile).orElseGet(SpotifyWebValues::bundled));
+        Optional<SpotifyWebValues> override = readOverride(overrideFile);
+        return new SpotifyWebValuesProvider(override.orElseGet(SpotifyWebValues::bundled), override.isPresent());
     }
 
     private static Optional<SpotifyWebValues> readOverride(@Nullable Path overrideFile)
@@ -89,7 +100,9 @@ public final class SpotifyWebValuesProvider
     }
 
     /**
-     * Replaces the current values if {@code candidate} is newer.
+     * Replaces the current values if {@code candidate} is newer. If the values being replaced
+     * came from the local override file, logs one INFO line noting that the override is now
+     * stale (a newer repo version is expected to win).
      *
      * @return {@code true} if {@code candidate}'s version is higher and it is now current
      */
@@ -98,7 +111,12 @@ public final class SpotifyWebValuesProvider
         if(candidate.version() <= current.version())
             return false;
 
+        if(currentIsOverride)
+            LOGGER.info("Spotify values v{} from GitHub replace the local spotify-values.json (v{})",
+                    candidate.version(), current.version());
+
         current = candidate;
+        currentIsOverride = false;
         return true;
     }
 

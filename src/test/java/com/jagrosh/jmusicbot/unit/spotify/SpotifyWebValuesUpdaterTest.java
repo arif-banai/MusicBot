@@ -36,6 +36,8 @@ import org.junit.jupiter.api.io.TempDir;
 import org.slf4j.LoggerFactory;
 
 import java.io.IOException;
+import java.net.InetSocketAddress;
+import java.net.Proxy;
 import java.net.URI;
 import java.nio.file.Path;
 import java.util.List;
@@ -96,6 +98,22 @@ class SpotifyWebValuesUpdaterTest
     private SpotifyWebValuesUpdater updater(SpotifyWebValuesProvider provider)
     {
         return new SpotifyWebValuesUpdater(provider, sourceUri(), null, now::get);
+    }
+
+    /**
+     * Waits until {@code provider} actually reflects {@code version} &mdash; not just that the
+     * server saw the request. {@code takeRequest} only confirms the server received a request;
+     * the client may still be reading the response (and calling {@code provider.offer}) on the
+     * scheduler thread, so shutting that scheduler down right after {@code takeRequest} can
+     * interrupt an in-flight fetch and log a spurious WARN. Waiting for the version to land
+     * avoids that race.
+     */
+    private static void awaitVersion(SpotifyWebValuesProvider provider, int version) throws InterruptedException
+    {
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(2);
+        while(provider.current().version() != version && System.nanoTime() < deadline)
+            Thread.sleep(10);
+        assertEquals(version, provider.current().version());
     }
 
     @Test
@@ -165,30 +183,43 @@ class SpotifyWebValuesUpdaterTest
     }
 
     @Test
-    @DisplayName("refreshSoon is rate-limited to one fetch per 10 minutes")
+    @DisplayName("refreshSoon is rate-limited to one fetch per 10 minutes, counting the fetch from start() too")
     void refreshSoonRateLimited() throws Exception
     {
         SpotifyWebValuesProvider provider = new SpotifyWebValuesProvider(SpotifyWebValues.parse(values(1)).orElseThrow());
+        // Exactly as many responses as fetches actually happen below (3): the startup fetch,
+        // then the two refreshSoon calls that land after a cooldown. The two that are rate
+        // limited never reach the server, so they must not consume (or need) a response.
         server.enqueue(new MockResponse().setResponseCode(200).setBody(values(2)));
         server.enqueue(new MockResponse().setResponseCode(200).setBody(values(3)));
+        server.enqueue(new MockResponse().setResponseCode(200).setBody(values(4)));
         SpotifyWebValuesUpdater updater = updater(provider);
 
         ScheduledExecutorService scheduler = Executors.newSingleThreadScheduledExecutor();
         try
         {
             updater.start(scheduler);
-            // the immediate fetch from start()
-            assertNotNull(server.takeRequest(2, TimeUnit.SECONDS));
+            // the immediate fetch from start(); it stamps the rate-limit clock too.
+            assertNotNull(server.takeRequest(2, TimeUnit.SECONDS), "the immediate fetch from start()");
+            awaitVersion(provider, 2);
 
+            // A stale-values signal right after that startup fetch is still within its cooldown.
             updater.refreshSoon();
-            assertNotNull(server.takeRequest(2, TimeUnit.SECONDS), "first refreshSoon should fetch");
-
-            updater.refreshSoon();
-            assertNull(server.takeRequest(500, TimeUnit.MILLISECONDS), "second refreshSoon within 10 min should be skipped");
+            assertNull(server.takeRequest(500, TimeUnit.MILLISECONDS), "within 10 min of the startup fetch");
 
             now.addAndGet(TimeUnit.MINUTES.toMillis(11));
             updater.refreshSoon();
-            assertNotNull(server.takeRequest(2, TimeUnit.SECONDS), "refreshSoon after the cooldown should fetch again");
+            assertNotNull(server.takeRequest(2, TimeUnit.SECONDS), "refreshSoon after the cooldown should fetch");
+            awaitVersion(provider, 3);
+
+            // Immediately asking again lands within that fetch's own cooldown.
+            updater.refreshSoon();
+            assertNull(server.takeRequest(500, TimeUnit.MILLISECONDS), "within 10 min of the previous refreshSoon fetch");
+
+            now.addAndGet(TimeUnit.MINUTES.toMillis(11));
+            updater.refreshSoon();
+            assertNotNull(server.takeRequest(2, TimeUnit.SECONDS), "refreshSoon after another cooldown should fetch again");
+            awaitVersion(provider, 4);
         }
         finally
         {
@@ -210,13 +241,155 @@ class SpotifyWebValuesUpdaterTest
         {
             updater.start(scheduler);
             assertNotNull(server.takeRequest(2, TimeUnit.SECONDS));
+            awaitVersion(provider, 2);
 
+            // Past the startup fetch's own cooldown, so this isn't rate-limited.
+            now.addAndGet(TimeUnit.MINUTES.toMillis(11));
             provider.requestRefresh();
             assertNotNull(server.takeRequest(2, TimeUnit.SECONDS), "requestRefresh should trigger a fetch via the hook");
+            awaitVersion(provider, 3);
         }
         finally
         {
             scheduler.shutdownNow();
+        }
+    }
+
+    @Test
+    @DisplayName("stop clears the refresh hook and makes refreshSoon a no-op, without touching the scheduler")
+    void stopClearsHookAndRefreshSoon() throws Exception
+    {
+        SpotifyWebValuesProvider provider = new SpotifyWebValuesProvider(SpotifyWebValues.parse(values(1)).orElseThrow());
+        server.enqueue(new MockResponse().setResponseCode(200).setBody(values(2)));
+        SpotifyWebValuesUpdater updater = updater(provider);
+
+        ScheduledExecutorService scheduler = Executors.newSingleThreadScheduledExecutor();
+        try
+        {
+            updater.start(scheduler);
+            assertNotNull(server.takeRequest(2, TimeUnit.SECONDS), "the immediate fetch from start()");
+            awaitVersion(provider, 2);
+
+            updater.stop();
+            now.addAndGet(TimeUnit.MINUTES.toMillis(11));
+
+            // Neither a direct refreshSoon() call nor the (now-cleared) hook should reach the server.
+            updater.refreshSoon();
+            assertNull(server.takeRequest(300, TimeUnit.MILLISECONDS), "refreshSoon after stop() should be a no-op");
+
+            assertDoesNotThrow(provider::requestRefresh, "requestRefresh must stay safe with no hook");
+            assertNull(server.takeRequest(300, TimeUnit.MILLISECONDS), "the cleared hook should not fetch");
+        }
+        finally
+        {
+            scheduler.shutdownNow();
+        }
+    }
+
+    @Test
+    @DisplayName("fetchOnce rejects a document with a higher version but otherwise invalid content")
+    void fetchOnceRejectsHigherVersionButInvalid() throws Exception
+    {
+        SpotifyWebValuesProvider provider = new SpotifyWebValuesProvider(SpotifyWebValues.parse(values(1)).orElseThrow());
+        String higherVersionButMissingOperation = values(99)
+                .replace("\"fetchLibraryTracks\":\"" + HASH + "\"", "\"somethingElse\":\"" + HASH + "\"");
+        server.enqueue(new MockResponse().setResponseCode(200).setBody(higherVersionButMissingOperation));
+
+        assertFalse(updater(provider).fetchOnce(), "a higher version number doesn't excuse an invalid document");
+        assertEquals(1, provider.current().version());
+    }
+
+    @Test
+    @DisplayName("an accepted update logs exactly one INFO line naming the new version, never the fetched body")
+    void acceptedUpdateLogsVersionOnlyNeverBody() throws Exception
+    {
+        SpotifyWebValuesProvider provider = new SpotifyWebValuesProvider(SpotifyWebValues.parse(values(1)).orElseThrow());
+        server.enqueue(new MockResponse().setResponseCode(200).setBody(values(7)));
+
+        Logger logger = (Logger) LoggerFactory.getLogger(SpotifyWebValuesUpdater.class);
+        ListAppender<ILoggingEvent> appender = new ListAppender<>();
+        appender.start();
+        logger.addAppender(appender);
+        try
+        {
+            assertTrue(updater(provider).fetchOnce());
+        }
+        finally
+        {
+            logger.detachAppender(appender);
+        }
+
+        List<ILoggingEvent> infos = appender.list.stream().filter(e -> e.getLevel() == Level.INFO).toList();
+        assertEquals(1, infos.size());
+        String message = infos.get(0).getFormattedMessage();
+        assertTrue(message.contains("7"), "should mention the new version: " + message);
+        assertFalse(message.contains(HASH), "must never log the fetched body's hashes: " + message);
+        assertFalse(message.toLowerCase().contains("totp"), "must never log the fetched body's TOTP secrets: " + message);
+        assertFalse(message.toLowerCase().contains("secret"), "must never log the fetched body's TOTP secrets: " + message);
+    }
+
+    @Test
+    @DisplayName("fetchOnce routes through the configured proxy")
+    void fetchOnceUsesProxy() throws Exception
+    {
+        try(MockWebServer proxy = new MockWebServer())
+        {
+            proxy.start();
+            proxy.enqueue(new MockResponse().setResponseCode(200).setBody(values(2)));
+
+            SpotifyWebValuesProvider provider = new SpotifyWebValuesProvider(SpotifyWebValues.parse(values(1)).orElseThrow());
+            Proxy javaProxy = new Proxy(Proxy.Type.HTTP, new InetSocketAddress(proxy.getHostName(), proxy.getPort()));
+            SpotifyWebValuesUpdater updater = new SpotifyWebValuesUpdater(provider,
+                    URI.create("http://spotify-values-check.invalid/web-values.json"), javaProxy, now::get);
+
+            assertTrue(updater.fetchOnce());
+            assertEquals(2, provider.current().version());
+
+            RecordedRequest request = proxy.takeRequest(5, TimeUnit.SECONDS);
+            assertNotNull(request, "the request never reached the configured proxy");
+            assertTrue(request.getRequestLine().contains("spotify-values-check.invalid"),
+                    () -> "expected an absolute-URI proxy request, got " + request.getRequestLine());
+
+            assertEquals(0, server.getRequestCount(), "nothing should reach a server other than the proxy");
+        }
+    }
+
+    @Test
+    @DisplayName("SpotifyService routes the auto-update fetch through the configured GitHub proxy")
+    void autoUpdateUsesGithubProxy() throws Exception
+    {
+        try(MockWebServer proxy = new MockWebServer())
+        {
+            proxy.start();
+            proxy.enqueue(new MockResponse().setResponseCode(200).setBody(values(2)));
+
+            BotConfig config = mock(BotConfig.class);
+            when(config.getSpotifyMaxTracks()).thenReturn(1000);
+            when(config.isSpotifyLoginEnabled()).thenReturn(false);
+            when(config.isSpotifyEnabled()).thenReturn(true);
+            when(config.isSpotifyAutoUpdate()).thenReturn(true);
+            when(config.proxyGithub()).thenReturn(true);
+            when(config.hasProxy()).thenReturn(true);
+            when(config.getProxyHost()).thenReturn(proxy.getHostName());
+            when(config.getProxyPort()).thenReturn(proxy.getPort());
+
+            SpotifyService service = createService(config, tempDir,
+                    URI.create("http://spotify-values-check.invalid/web-values.json"));
+            try
+            {
+                RecordedRequest request = proxy.takeRequest(5, TimeUnit.SECONDS);
+                assertNotNull(request, "the request never reached the configured GitHub proxy");
+                assertTrue(request.getRequestLine().contains("spotify-values-check.invalid"),
+                        () -> "expected an absolute-URI proxy request, got " + request.getRequestLine());
+
+                awaitVersion(service.values(), 2);
+            }
+            finally
+            {
+                service.shutdown();
+            }
+
+            assertEquals(0, server.getRequestCount(), "nothing should reach a server other than the proxy");
         }
     }
 
@@ -237,11 +410,7 @@ class SpotifyWebValuesUpdaterTest
         try
         {
             assertNotNull(server.takeRequest(2, TimeUnit.SECONDS), "autoUpdate should fetch from the configured source");
-
-            long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(2);
-            while(service.values().current().version() != 2 && System.nanoTime() < deadline)
-                Thread.sleep(10);
-            assertEquals(2, service.values().current().version());
+            awaitVersion(service.values(), 2);
         }
         finally
         {
@@ -283,6 +452,53 @@ class SpotifyWebValuesUpdaterTest
         }
 
         assertEquals(0, server.getRequestCount());
+    }
+
+    @Test
+    @DisplayName("SpotifyService never starts the updater when Spotify itself is disabled, even if autoUpdate is on")
+    void noFetchWhenSpotifyDisabledEvenIfAutoUpdateOn() throws Exception
+    {
+        BotConfig config = mock(BotConfig.class);
+        when(config.getSpotifyMaxTracks()).thenReturn(1000);
+        when(config.isSpotifyLoginEnabled()).thenReturn(false);
+        when(config.isSpotifyEnabled()).thenReturn(false);
+        when(config.isSpotifyAutoUpdate()).thenReturn(true);
+
+        SpotifyService service = createService(config, tempDir, sourceUri());
+        try
+        {
+            service.values().requestRefresh();
+            assertNull(server.takeRequest(300, TimeUnit.MILLISECONDS), "no refresh hook should be registered");
+        }
+        finally
+        {
+            service.shutdown();
+        }
+
+        assertEquals(0, server.getRequestCount());
+    }
+
+    @Test
+    @DisplayName("shutdown clears the refresh hook, so a late stale-values signal is a safe no-op")
+    void shutdownClearsRefreshHook() throws Exception
+    {
+        BotConfig config = mock(BotConfig.class);
+        when(config.getSpotifyMaxTracks()).thenReturn(1000);
+        when(config.isSpotifyLoginEnabled()).thenReturn(false);
+        when(config.isSpotifyEnabled()).thenReturn(true);
+        when(config.isSpotifyAutoUpdate()).thenReturn(true);
+        when(config.proxyGithub()).thenReturn(false);
+
+        server.enqueue(new MockResponse().setResponseCode(200).setBody(values(2)));
+
+        SpotifyService service = createService(config, tempDir, sourceUri());
+        assertNotNull(server.takeRequest(2, TimeUnit.SECONDS), "the immediate fetch from start()");
+        awaitVersion(service.values(), 2);
+
+        service.shutdown();
+
+        assertDoesNotThrow(() -> service.values().requestRefresh(), "a late signal must not throw after shutdown");
+        assertNull(server.takeRequest(300, TimeUnit.MILLISECONDS), "a late signal must not fetch after shutdown");
     }
 
     private SpotifyService createService(BotConfig config, Path dir, URI valuesSource) throws Exception

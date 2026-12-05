@@ -28,6 +28,7 @@ import java.net.Proxy;
 import java.net.URI;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 import java.util.function.LongSupplier;
@@ -45,6 +46,8 @@ import java.util.function.LongSupplier;
  * provider's refresh hook, so {@link SpotifyWebValuesProvider#requestRefresh()} (called by the
  * API client and {@link SpotifyLogin} on a stale-values signal, possibly once per failed
  * request) triggers at most one extra fetch every 10 minutes, scheduled rather than run inline.
+ * {@link #stop()} undoes that wiring, so a signal arriving after the caller stops this updater
+ * never reaches a scheduler the caller is about to (or already did) shut down.
  *
  * @author Arif Banai (arif-banai)
  */
@@ -101,28 +104,58 @@ public final class SpotifyWebValuesUpdater
     }
 
     /**
+     * Stops this updater: clears the provider's refresh hook and this updater's scheduler
+     * reference, so neither a late stale-values signal nor an in-flight {@link #refreshSoon()}
+     * call reaches an executor the caller is about to shut down. Does not shut the scheduler
+     * down itself &mdash; the caller still owns (and stops) that.
+     */
+    public void stop()
+    {
+        provider.setRefreshHook(null);
+        scheduler = null;
+    }
+
+    /**
      * Asks for an early fetch, as soon as the scheduler can run it. A no-op before
-     * {@link #start(ScheduledExecutorService)}, and rate-limited to at most one fetch per
-     * {@link #REFRESH_COOLDOWN_MS}; returns immediately either way.
+     * {@link #start(ScheduledExecutorService)} or after {@link #stop()}, and rate-limited to at
+     * most one fetch per {@link #REFRESH_COOLDOWN_MS} &mdash; counting the scheduled daily fetch
+     * (and the one at startup) as well, not just earlier calls to this method; returns
+     * immediately either way.
      */
     public void refreshSoon()
     {
         ScheduledExecutorService currentScheduler = scheduler;
-        if(currentScheduler == null)
+        if(currentScheduler == null || !reserveRefreshSlot())
             return;
 
-        synchronized(this)
+        try
         {
-            long now = clockMs.getAsLong();
-            if(lastRefreshRequestMs != Long.MIN_VALUE && now - lastRefreshRequestMs < REFRESH_COOLDOWN_MS)
-                return;
-            lastRefreshRequestMs = now;
+            currentScheduler.execute(this::fetchSafely);
         }
-        currentScheduler.execute(this::fetchSafely);
+        catch(RejectedExecutionException e)
+        {
+            // stopped (or its scheduler shut down) between the checks above and submitting here;
+            // nothing left to do.
+        }
+    }
+
+    private synchronized boolean reserveRefreshSlot()
+    {
+        long now = clockMs.getAsLong();
+        if(lastRefreshRequestMs != Long.MIN_VALUE && now - lastRefreshRequestMs < REFRESH_COOLDOWN_MS)
+            return false;
+        lastRefreshRequestMs = now;
+        return true;
     }
 
     private void fetchSafely()
     {
+        // Every fetch - scheduled or early - counts toward the cooldown, so a stale-values
+        // signal arriving just after any fetch doesn't trigger an immediate extra one.
+        synchronized(this)
+        {
+            lastRefreshRequestMs = clockMs.getAsLong();
+        }
         try
         {
             fetchOnce();

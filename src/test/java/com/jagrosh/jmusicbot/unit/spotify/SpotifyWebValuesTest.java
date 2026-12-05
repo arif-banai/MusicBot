@@ -15,16 +15,21 @@
  */
 package com.jagrosh.jmusicbot.unit.spotify;
 
+import ch.qos.logback.classic.Level;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
 import com.jagrosh.jmusicbot.audio.spotify.SpotifyWebValues;
 import com.jagrosh.jmusicbot.audio.spotify.SpotifyWebValuesProvider;
 
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.slf4j.LoggerFactory;
 
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -144,6 +149,38 @@ class SpotifyWebValuesTest
         assertTrue(provider.offer(SpotifyWebValues.parse(values(3, HASH_B)).orElseThrow()), "newer version");
         assertEquals(3, provider.current().version());
         assertEquals(HASH_B, provider.current().operation("getTrack"));
+    }
+
+    @Test
+    @DisplayName("offer logs once, naming both versions, when an accepted update replaces override-sourced values")
+    void offerLogsOnlyWhenReplacingOverride() throws Exception
+    {
+        SpotifyWebValuesProvider provider = SpotifyWebValuesProvider.load(write(values(3, HASH_A)));
+        assertEquals(3, provider.current().version());
+
+        ch.qos.logback.classic.Logger logger =
+                (ch.qos.logback.classic.Logger) LoggerFactory.getLogger(SpotifyWebValuesProvider.class);
+        ListAppender<ILoggingEvent> appender = new ListAppender<>();
+        appender.start();
+        logger.addAppender(appender);
+        try
+        {
+            // Replaces the override: logged.
+            assertTrue(provider.offer(SpotifyWebValues.parse(values(4, HASH_B)).orElseThrow()));
+            // Replaces an already-remote value: not logged again.
+            assertTrue(provider.offer(SpotifyWebValues.parse(values(5, HASH_A)).orElseThrow()));
+        }
+        finally
+        {
+            logger.detachAppender(appender);
+        }
+
+        List<ILoggingEvent> infos = appender.list.stream().filter(e -> e.getLevel() == Level.INFO).toList();
+        assertEquals(1, infos.size(), "only the override replacement should log");
+        String message = infos.get(0).getFormattedMessage();
+        assertTrue(message.contains("4"), "should name the new version: " + message);
+        assertTrue(message.contains("3"), "should name the replaced version: " + message);
+        assertTrue(message.contains("spotify-values.json"), "should name the override file: " + message);
     }
 
     @Test

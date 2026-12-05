@@ -62,6 +62,8 @@ public class SpotifyService
     private final SpotifyMatchPrompt prompts;
     @Nullable
     private volatile ScheduledExecutorService updaterScheduler;
+    @Nullable
+    private volatile SpotifyWebValuesUpdater updater;
 
     /**
      * A service without "pick a match" menus (unsure matches are skipped).
@@ -165,6 +167,7 @@ public class SpotifyService
             return thread;
         });
         updaterScheduler = scheduler;
+        this.updater = updater;
         updater.start(scheduler);
     }
 
@@ -218,13 +221,19 @@ public class SpotifyService
     /**
      * Stops anything the service runs in the background: the open "pick a match" menus (each
      * answered as closed), the resolver's search threads, and the values auto-updater (if
-     * {@code autoUpdate} started one). Safe to call more than once.
+     * {@code autoUpdate} started one) &mdash; including its refresh hook, so a stale-values
+     * signal arriving after this call never reaches the (now shutting-down) scheduler. Safe to
+     * call more than once.
      */
     public void shutdown()
     {
         if (prompts != null)
             prompts.shutdown();
         resolver.shutdown();
+
+        SpotifyWebValuesUpdater updater = this.updater;
+        if (updater != null)
+            updater.stop();
 
         ScheduledExecutorService scheduler = updaterScheduler;
         if (scheduler != null)
