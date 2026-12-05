@@ -251,9 +251,10 @@ public final class SpotifyLogin implements SpotifyTokenSource
         if(cookieFile == null)
             return Optional.empty();
 
+        if(token != null && !Files.isRegularFile(cookieFile) && logOutForDeletedFile())
+            return Optional.empty();
+
         CachedToken cached = token;
-        if(cached != null && !Files.isRegularFile(cookieFile))
-            return cookieFileDeleted();
         if(cached != null && clockMs.getAsLong() < cached.refreshAt())
             return Optional.of(cached.value());
 
@@ -319,19 +320,25 @@ public final class SpotifyLogin implements SpotifyTokenSource
 
     /**
      * Logs out because the cookie file is gone: deleting it takes effect at once, rather than
-     * when the cached token expires.
+     * when the cached token expires. Checked again under the lock, since {@link #tryCookie}
+     * may have saved a new cookie meanwhile.
+     *
+     * @return {@code true} if the login was dropped, {@code false} if the file is back
      */
-    private Optional<String> cookieFileDeleted()
+    private boolean logOutForDeletedFile()
     {
         State entered;
         synchronized(exchangeLock)
         {
+            if(Files.isRegularFile(cookieFile))
+                return false;
+
             token = null;
             retryAfterMs = 0;
             entered = setState(State.NO_COOKIE);
         }
         announce(entered);
-        return Optional.empty();
+        return true;
     }
 
     /**
