@@ -72,7 +72,10 @@ import java.util.concurrent.atomic.AtomicLong;
  */
 public class SpotifyMatchPrompt implements SpotifyMatchMenu
 {
-    /** Discord's limits: a select option label, and options per menu (5 candidates plus Skip fit). */
+    /**
+     * Discord's limits: a select option's label or description, and options per menu (5 candidates
+     * plus Skip fit).
+     */
     static final int MAX_LABEL = 100;
     static final int MAX_CANDIDATES = 5;
 
@@ -314,30 +317,38 @@ public class SpotifyMatchPrompt implements SpotifyMatchMenu
                 .setMinValues(1)
                 .setMaxValues(1);
         for (int i = 0; i < menu.candidates.size(); i++)
-            builder.addOption(label(menu.candidates.get(i)), ComponentIdParsers.spotifyPickOptionValue(i));
+            builder.addOption(label(menu.candidates.get(i)), ComponentIdParsers.spotifyPickOptionValue(i),
+                    description(menu.candidates.get(i)));
         builder.addOption(SKIP_LABEL, ComponentIdParsers.SPOTIFY_PICK_SKIP);
         return builder.build();
     }
 
     /**
-     * "Title — Channel (m:ss)", plus " [tag]" when the version differs. Too long for Discord, the
-     * title is shortened so the channel, length and tag still show.
+     * The video's title, shortened to Discord's limit. What tells the uploads apart goes in
+     * {@link #description}: Discord cuts a long label at the dropdown's width, so a channel or
+     * length at its end would never show.
      */
     static String label(Candidate candidate)
     {
         AudioTrackInfo info = candidate.track().getInfo();
-        String title = plain(info == null ? null : info.title, "Unknown title");
+        return shortened(plain(info == null ? null : info.title, "Unknown title"));
+    }
+
+    /** "m:ss · tag · Channel", the tag only when the version differs, shortened to Discord's limit. */
+    static String description(Candidate candidate)
+    {
+        AudioTrackInfo info = candidate.track().getInfo();
         String channel = plain(info == null ? null : info.author, "");
-        String suffix = (channel.isEmpty() ? "" : " — " + channel)
-                + " (" + length(info == null ? 0L : info.length) + ")"
-                + (candidate.versionTag() == null || candidate.versionTag().isBlank() ? "" : " [" + candidate.versionTag() + "]");
-        String label = title + suffix;
-        if (label.length() <= MAX_LABEL)
-            return label;
-        int room = MAX_LABEL - suffix.length() - 1;
-        if (room >= 10)
-            return cut(title, room).stripTrailing() + "…" + suffix;
-        return cut(label, MAX_LABEL - 1) + "…";
+        String tag = candidate.versionTag() == null ? "" : candidate.versionTag().strip();
+        String text = length(info == null ? 0L : info.length)
+                + (tag.isEmpty() ? "" : " · " + tag)
+                + (channel.isEmpty() ? "" : " · " + channel);
+        return shortened(text);
+    }
+
+    private static String shortened(String text)
+    {
+        return text.length() <= MAX_LABEL ? text : cut(text, MAX_LABEL - 1).stripTrailing() + "…";
     }
 
     /** At most {@code max} UTF-16 units of {@code text}, never splitting a surrogate pair. */

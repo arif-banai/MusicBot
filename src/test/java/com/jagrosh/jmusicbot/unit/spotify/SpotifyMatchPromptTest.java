@@ -59,6 +59,7 @@ import org.mockito.MockedStatic;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
@@ -227,8 +228,11 @@ class SpotifyMatchPromptTest
         SpotifyPickMenuId id = menuId();
         assertEquals(GUILD, id.guildId());
         List<SelectOption> options = menu.getOptions();
-        assertEquals(List.of("Song (Official Audio) — Artist - Topic (3:20)", "Song (Live) — Artist (3:21) [live]",
-                "Skip this song"), options.stream().map(SelectOption::getLabel).toList());
+        assertEquals(List.of("Song (Official Audio)", "Song (Live)", "Skip this song"),
+                options.stream().map(SelectOption::getLabel).toList());
+        // Discord cuts long labels at the dropdown's width, so what tells the uploads apart goes on its own line
+        assertEquals(Arrays.asList("3:20 · Artist - Topic", "3:21 · live · Artist", null),
+                options.stream().map(SelectOption::getDescription).toList());
         assertEquals(List.of("c0", "c1", "skip"), options.stream().map(SelectOption::getValue).toList());
         assertTrue(prompt.isOpen(GUILD));
         assertFalse(answer.isDone());
@@ -236,7 +240,7 @@ class SpotifyMatchPromptTest
     }
 
     @Test
-    @DisplayName("long titles are shortened so labels fit Discord's 100 characters, keeping length and tag; at most 5 candidates")
+    @DisplayName("long titles and channels are shortened to Discord's 100 characters, keeping length and tag; at most 5 candidates")
     void labelsFitDiscordLimits()
     {
         List<Candidate> many = new ArrayList<>();
@@ -248,8 +252,12 @@ class SpotifyMatchPromptTest
         List<SelectOption> options = postedMenu().getOptions();
         assertEquals(6, options.size());
         for (SelectOption option : options)
+        {
             assertTrue(option.getLabel().length() <= 100, option.getLabel());
-        assertTrue(options.get(0).getLabel().endsWith("(3:20) [sped up]"), options.get(0).getLabel());
+            assertTrue(option.getDescription() == null || option.getDescription().length() <= 100, option.getDescription());
+        }
+        assertEquals("A".repeat(99) + "…", options.get(0).getLabel());
+        assertTrue(options.get(0).getDescription().startsWith("3:20 · sped up · CCC"), options.get(0).getDescription());
         assertEquals("c4", options.get(4).getValue());
         assertEquals("skip", options.get(5).getValue());
     }
@@ -643,6 +651,6 @@ class SpotifyMatchPromptTest
         assertTrue(label.length() <= 100, label);
         // codePoints() joins proper pairs, so any surrogate it still yields is a lone one
         assertTrue(label.codePoints().noneMatch(cp -> cp >= 0xD800 && cp <= 0xDFFF), "no lone surrogate: " + label);
-        assertTrue(label.endsWith("(3:20) [sped up]"));
+        assertTrue(label.endsWith("…"), label);
     }
 }
