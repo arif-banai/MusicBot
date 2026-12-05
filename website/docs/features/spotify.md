@@ -146,12 +146,6 @@ With login turned on and working, the bot can also load:
 - Private playlists that the logged-in account can see: its own, or ones shared with it as a collaborator.
 - That account's Liked Songs, with `spotify:liked`.
 
-!!! note "Not tested yet"
-    Liked Songs has been tested with a real logged-in account. Private playlists haven't been yet, neither the
-    account's own nor ones shared with it as a collaborator. They use the same login, so they're expected to
-    work, but if one doesn't load, please
-    [open an issue](https://github.com/arif-banai/MusicBot/issues) with the message the bot gave.
-
 It does **not** unlock the private playlists or Liked Songs of whoever happens to run the command: only the bot's
 own logged-in account's.
 
