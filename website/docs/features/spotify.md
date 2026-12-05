@@ -48,9 +48,10 @@ setup and no network call.
 
 ## How songs are matched
 
-When a song starts playing, the bot looks one song ahead: if the next queued song is a Spotify one, it starts
-searching YouTube for it in the background right away, so by the time that song's turn comes up it's usually
-already found. Only that one song is searched at a time, so pasting a playlist doesn't search anything up front.
+When a song starts playing, or a song is queued behind the one playing, the bot looks one song ahead: if the next
+queued song is a Spotify one, it starts searching YouTube for it in the background right away, so by the time that
+song's turn comes up it's usually already found. Only that one song is searched at a time, so pasting a playlist
+searches for its next song at most, never the whole list.
 
 The bot scores the YouTube results: lengths have to agree, and words like "live", "sped up", "nightcore", "cover",
 "karaoke" or "instrumental" have to agree with the Spotify title too, not be something the YouTube upload added on
