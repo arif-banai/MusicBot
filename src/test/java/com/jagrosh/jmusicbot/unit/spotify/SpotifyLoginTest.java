@@ -673,6 +673,52 @@ class SpotifyLoginTest
     }
 
     @Test
+    @DisplayName("deleting the cookie file logs out at once: the cached token is dropped and the state is NO_COOKIE")
+    void deletingCookieFileDropsCachedToken() throws Exception
+    {
+        writeCookie(COOKIE);
+        SpotifyLogin login = login();
+        List<State> changes = new ArrayList<>();
+        login.setStateListener(changes::add);
+
+        try(HttpInterface http = httpManager.getInterface())
+        {
+            assertEquals(Optional.of(TOKEN), login.accessToken(http));
+
+            Files.delete(cookieFile);
+            assertEquals(Optional.empty(), login.accessToken(http), "the cached token is not handed out any more");
+            assertEquals(State.NO_COOKIE, login.state());
+
+            writeCookie(COOKIE);
+            assertEquals(Optional.of(TOKEN), login.accessToken(http), "a new file logs in again");
+        }
+
+        assertEquals(List.of(State.NO_COOKIE, State.OK), changes);
+        assertEquals(2, tokenRequests.size());
+    }
+
+    @Test
+    @DisplayName("deleting the cookie file while backing off from a failed refresh also logs out at once")
+    void deletingCookieFileDuringBackoffDropsCachedToken() throws Exception
+    {
+        writeCookie(COOKIE);
+        SpotifyLogin login = login();
+
+        try(HttpInterface http = httpManager.getInterface())
+        {
+            assertEquals(Optional.of(TOKEN), login.accessToken(http));
+            tokenHandler = request -> new MockResponse().setResponseCode(503);
+            now.set(EXPIRY - 30_000L);
+            assertEquals(Optional.of(TOKEN), login.accessToken(http), "refresh failed; old token still valid");
+
+            Files.delete(cookieFile);
+            assertEquals(Optional.empty(), login.accessToken(http));
+        }
+
+        assertEquals(State.NO_COOKIE, login.state());
+    }
+
+    @Test
     @DisplayName("tryCookie with an expired secret returns SECRET_OUTDATED, asks for new values once and saves nothing")
     void tryCookieSecretOutdated() throws Exception
     {

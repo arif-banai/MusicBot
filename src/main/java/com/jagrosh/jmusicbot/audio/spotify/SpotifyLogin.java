@@ -62,7 +62,8 @@ import java.util.regex.Pattern;
  *     <li>{@link State#OFF}: built with {@link #disabled()}; never reads the file or calls
  *         Spotify.</li>
  *     <li>{@link State#NO_COOKIE}: the file is missing or blank. Checked again on every
- *         request for a token, so a file created by hand is picked up.</li>
+ *         request for a token, so a file created by hand is picked up and a deleted one logs
+ *         out at once, even with a token cached.</li>
  *     <li>{@link State#OK}: the last exchange worked, or a cookie file exists and has not been
  *         tried yet (a new instance with a file starts here).</li>
  *     <li>{@link State#COOKIE_REJECTED}: Spotify did not accept the cookie, or the file does
@@ -237,7 +238,8 @@ public final class SpotifyLogin implements SpotifyTokenSource
 
     /**
      * Returns the cached token, or exchanges the saved cookie for a new one if there is none
-     * or it expires within 60 seconds.
+     * or it expires within 60 seconds. If the cookie file has been deleted, the cached token is
+     * dropped and the login is {@link State#NO_COOKIE} at once.
      *
      * @return the token, or empty if login is off, there is no cookie, the cookie or secret
      *         was rejected (now or earlier), or Spotify could not be reached and there is no
@@ -250,6 +252,8 @@ public final class SpotifyLogin implements SpotifyTokenSource
             return Optional.empty();
 
         CachedToken cached = token;
+        if(cached != null && !Files.isRegularFile(cookieFile))
+            return cookieFileDeleted();
         if(cached != null && clockMs.getAsLong() < cached.refreshAt())
             return Optional.of(cached.value());
 
@@ -311,6 +315,23 @@ public final class SpotifyLogin implements SpotifyTokenSource
             values.requestRefresh();
         announce(entered);
         return result;
+    }
+
+    /**
+     * Logs out because the cookie file is gone: deleting it takes effect at once, rather than
+     * when the cached token expires.
+     */
+    private Optional<String> cookieFileDeleted()
+    {
+        State entered;
+        synchronized(exchangeLock)
+        {
+            token = null;
+            retryAfterMs = 0;
+            entered = setState(State.NO_COOKIE);
+        }
+        announce(entered);
+        return Optional.empty();
     }
 
     /**
