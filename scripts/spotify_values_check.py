@@ -37,14 +37,13 @@ import re
 import sys
 import urllib.request
 
-# A plain desktop-Chrome User-Agent, no identifying info. Needed because
-# open.spotify.com serves a different bundle (mobile-web-player, a
-# different file name our regexes don't match) to User-Agents it doesn't
-# recognise as a desktop browser; see src/test/resources/spotify/README.md.
-USER_AGENT = (
-    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
-    "(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
-)
+# A fixed, self-identifying User-Agent: no name, project, or URL, just what
+# this script is and that it's automated and read-only. open.spotify.com
+# serves a different bundle (mobile-web-player, under a different file name
+# our regexes don't match) to some User-Agents it doesn't treat as a
+# desktop browser; this string was checked against the live site and gets
+# the desktop web-player bundle.
+USER_AGENT = "spotify-values-check-bot/1.0 (automated; read-only)"
 
 INDEX_URL = "https://open.spotify.com/"
 
