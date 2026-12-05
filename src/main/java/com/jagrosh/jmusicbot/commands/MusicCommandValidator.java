@@ -96,8 +96,9 @@ public final class MusicCommandValidator
                 return false;
             }
 
-            // Connect to voice channel if needed
-            if (guild.getSelfMember().getVoiceState().getChannel() == null)
+            // Connect to voice channel if needed. Go by the audio connection, not the voice state:
+            // after a quick restart Discord can still list the bot in a channel it isn't connected to.
+            if (!guild.getAudioManager().isConnected())
             {
                 try
                 {
