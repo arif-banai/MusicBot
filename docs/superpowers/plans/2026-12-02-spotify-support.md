@@ -12,7 +12,7 @@
 
 ## Global Constraints
 
-- Work in worktree `C:\Users\Smeef\code-projects\MusicBot-worktrees\spotify`, branch `feature/spotify`. Build/test: `mvn -q test` (surefire runs `**/unit/**/*Test.java` and `**/audio/*Test.java`).
+- Work in a worktree on branch `feature/spotify`. Build/test: `mvn -q test` (surefire runs `**/unit/**/*Test.java` and `**/audio/*Test.java`).
 - Code style: 4-space indent, braces on their own line (match `audio/bilibili`), Apache 2.0 header, class Javadoc with `@author Arif Banai (arif-banai)`.
 - No new runtime dependencies and no Python at runtime. HTTP to Spotify goes through lavaplayer's `HttpInterface` (so proxy settings apply); JSON via Jackson `JsonNode`.
 - Config keys exactly: `playback.spotify.enabled = false`, `playback.spotify.login = false`, `playback.spotify.maxTracks = 1000`, `playback.spotify.askWhenUnsure = true`, `playback.spotify.autoUpdate = false`. No `audioSources.spotify` key.
@@ -71,7 +71,7 @@ Add one `BotConfig` test (follow `BotConfigUnitTest`'s loading helper): a user c
 
 **Files:**
 - Create: `src/main/java/com/jagrosh/jmusicbot/audio/spotify/SpotifyLink.java`
-- Test: `src/test/java/com/jagrosh/jmusicbot/unit/spotify/SpotifyLinkTest.java` (port the cases from PR #77's `SpotifyParserTest`: `git show pr-77-spotify:src/test/java/com/jagrosh/jmusicbot/unit/spotify/SpotifyParserTest.java` in the main checkout `C:\Users\Smeef\code-projects\MusicBot`)
+- Test: `src/test/java/com/jagrosh/jmusicbot/unit/spotify/SpotifyLinkTest.java` (port the cases from PR #77's `SpotifyParserTest`: `git show pr-77-spotify:src/test/java/com/jagrosh/jmusicbot/unit/spotify/SpotifyParserTest.java` in the main checkout)
 
 **Interfaces:**
 - Produces: `public record SpotifyLink(Type type, String id)`; `enum Type { TRACK, ALBUM, PLAYLIST, LIKED, UNSUPPORTED }`; `static Optional<SpotifyLink> parse(String input)` (empty = not a Spotify link at all); `String canonicalUrl()` (`https://open.spotify.com/<type>/<id>`; `spotify:liked` for LIKED).
@@ -101,7 +101,7 @@ No product code. Produces the data later tasks are built and tested against.
 - Create: `src/test/resources/spotify/` fixtures: `embed-track.html`, `track.json`, `album.json`, `playlist-page1.json`, `playlist-page2.json`, `playlist-with-local-and-unavailable.json`, `liked-page.json` (may be hand-built from the playlist shape if no login is available; mark it so in `README.md` in that folder), `error-persisted-query-not-found.json`, `error-not-found.json`, `token-response.json`, `server-time.json`, `webplayer-bundle-sample.js` (just the lines the CI script extracts from).
 - Create: `src/test/resources/spotify/README.md` (where each fixture came from, date, how to refresh).
 
-- [ ] **Step 1:** Read `spotifyscraper` 3.9.2 as reference (installed at `C:\Users\Smeef\AppData\Local\Temp\claude\a77367d69efc632c\676445e1-8589-4b7d-92db-eec4b8abe862\scratchpad\pyenv\venv\Lib\site-packages\spotify_scraper`; if gone, `pip download spotifyscraper==3.9.2` into a new empty folder): `auth/anonymous.py`, `auth/session.py`, `api/pathfinder.py`, `api/parse_embed.py`, `api/parse_entities.py`, `auth/totp.py`, `auth/cookies.py`. Write down: embed URL and how the anonymous token is extracted; pathfinder request shape (method, headers, `operationName`, `variables`, `extensions.persistedQuery.sha256Hash`); operation names + hashes for track, album (+ album tracks paging), playlist (+ paging), Liked Songs; page sizes; where ISRC appears if anywhere; TOTP construction and the token-exchange request.
+- [ ] **Step 1:** Read `spotifyscraper` 3.9.2 as reference (`pip download spotifyscraper==3.9.2` into a new empty folder): `auth/anonymous.py`, `auth/session.py`, `api/pathfinder.py`, `api/parse_embed.py`, `api/parse_entities.py`, `auth/totp.py`, `auth/cookies.py`. Write down: embed URL and how the anonymous token is extracted; pathfinder request shape (method, headers, `operationName`, `variables`, `extensions.persistedQuery.sha256Hash`); operation names + hashes for track, album (+ album tracks paging), playlist (+ paging), Liked Songs; page sizes; where ISRC appears if anywhere; TOTP construction and the token-exchange request.
 - [ ] **Step 2:** Fetch real responses for: track `4cOdK2wGLETKBW3PvgPWqT`, album `4aawyAB9vmqN3uQ7FjRGTy`, playlist `4YpAPlXAVfWMMAPwGoSSHf` (303 songs: two pages), and a playlist containing a local/unavailable entry if one can be found. Save trimmed copies as fixtures (keep structure, trim long arrays to a few items except where paging is tested).
 - [ ] **Step 3:** Write `web-values.json`: `{"version": 1, "operations": {"getTrack": "<sha>", "getAlbum": "<sha>", "queryAlbumTracks": "<sha>", "fetchPlaylist": "<sha>", "fetchLibraryTracks": "<sha>"}, "totp": [{"v": <n>, "secret": "<s>"}]}`. Use the real operation names you found as keys (the names above are placeholders for whatever Spotify calls them); later tasks read keys by these constants in `SpotifyApiClient`.
 - [ ] **Step 4: Commit** `test(spotify): add Spotify web values and response fixtures`

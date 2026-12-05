@@ -4,6 +4,9 @@ description: Play Spotify track, album and playlist links. The bot finds each so
 
 # Spotify links
 
+!!! note "Needs version 0.11.0 or newer"
+    Spotify links arrived in version 0.11.0 of the bot and its Docker image.
+
 Paste a Spotify track, album or playlist link into `play`, and the bot reads the song list from Spotify, then
 plays each song from YouTube: the actual recording, not a music video, live version, cover or sped-up upload,
 whenever YouTube has it. Spotify podcasts, shows and artist pages aren't supported yet; pasting one gets
