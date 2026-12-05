@@ -62,6 +62,11 @@ import java.util.function.LongSupplier;
  *         provider for an early refresh.</li>
  * </ul>
  *
+ * <p>Any {@link Kind#CHANGED} failure, whether from an error body, a response that no longer
+ * parses or a fresh token refused twice, is logged at WARN with the operation and a hint
+ * (update the bot, or turn on {@code playback.spotify.autoUpdate}), once per values version
+ * rather than once per request.
+ *
  * <p>Tokens are never logged or put in exception messages.
  *
  * @author Arif Banai (arif-banai)
@@ -130,8 +135,7 @@ public class SpotifyApiClient
         public SpotifyException rejectedTwice(String operation)
         {
             // A freshly fetched anonymous token should always work, so a second refusal
-            // means the protocol moved. Check for new values early.
-            LOGGER.warn("Spotify refused a freshly fetched anonymous token for {}", operation);
+            // means the protocol moved. Check for new values early; query() logs it.
             values.requestRefresh();
             return new SpotifyException(Kind.CHANGED, "Spotify rejected a freshly fetched anonymous token");
         }
@@ -172,8 +176,7 @@ public class SpotifyApiClient
         {
             // The login handed over a fresh token (or one it could not drop) and Spotify refused
             // that too, so the cookie is not the obvious culprit: treat it like the anonymous
-            // token and check for new values early.
-            LOGGER.warn("Spotify refused the login token for {} again, after asking the login for a new one", operation);
+            // token and check for new values early. query() logs it.
             values.requestRefresh();
             return new SpotifyException(Kind.CHANGED, "Spotify rejected the logged-in session's token twice");
         }
@@ -222,7 +225,15 @@ public class SpotifyApiClient
     public SpotifySong track(HttpInterface http, String id) throws SpotifyException
     {
         ObjectNode variables = MAPPER.createObjectNode().put("uri", "spotify:track:" + id);
-        return SpotifyResponseParser.track(query(http, anonymous, "getTrack", variables));
+        JsonNode root = query(http, anonymous, "getTrack", variables);
+        try
+        {
+            return SpotifyResponseParser.track(root);
+        }
+        catch(SpotifyException e)
+        {
+            throw logIfChanged("getTrack", e);
+        }
     }
 
     /**
@@ -353,7 +364,15 @@ public class SpotifyApiClient
         {
             String operation = first ? listing.firstOperation : listing.nextOperation;
             JsonNode root = query(http, bearer, operation, listing.variables(uri, first, offset));
-            SpotifyPage page = listing.parse(root, first);
+            SpotifyPage page;
+            try
+            {
+                page = listing.parse(root, first);
+            }
+            catch(SpotifyException e)
+            {
+                throw logIfChanged(operation, e);
+            }
 
             if(first)
             {
@@ -412,6 +431,35 @@ public class SpotifyApiClient
      * @return the response body, already checked for Spotify's error shapes
      */
     private JsonNode query(HttpInterface http, Bearer bearer, String operation, ObjectNode variables)
+            throws SpotifyException
+    {
+        try
+        {
+            return queryOnce(http, bearer, operation, variables);
+        }
+        catch(SpotifyException e)
+        {
+            throw logIfChanged(operation, e);
+        }
+    }
+
+    /**
+     * Logs a {@link Kind#CHANGED} failure at WARN, once per values version.
+     *
+     * @return {@code e}, for the caller to throw
+     */
+    private SpotifyException logIfChanged(String operation, SpotifyException e)
+    {
+        if(e.kind() == Kind.CHANGED && values.claimChangedWarning())
+        {
+            LOGGER.warn("Spotify {} failed: {}. Spotify may have changed its web player; update the bot, "
+                    + "or turn on playback.spotify.autoUpdate. Not repeated for Spotify values v{}.",
+                    operation, e.getMessage(), values.current().version());
+        }
+        return e;
+    }
+
+    private JsonNode queryOnce(HttpInterface http, Bearer bearer, String operation, ObjectNode variables)
             throws SpotifyException
     {
         String url = apiBase + "/pathfinder/v1/query"

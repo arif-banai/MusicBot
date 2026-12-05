@@ -16,6 +16,9 @@
 package com.jagrosh.jmusicbot.unit.spotify;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import ch.qos.logback.classic.Level;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.jagrosh.jmusicbot.audio.spotify.SpotifyApiClient;
 import com.jagrosh.jmusicbot.audio.spotify.SpotifyCollection;
@@ -39,6 +42,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.slf4j.LoggerFactory;
 
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
@@ -369,6 +373,104 @@ class SpotifyApiClientTest
             assertEquals(Kind.NOT_FOUND_OR_PRIVATE, kindOf(() -> client().track(http, "0000000000000000000000")));
         }
         assertEquals(0, refreshes.get());
+    }
+
+    // ---- "Spotify changed" logging ----
+
+    /** Runs {@code body}, returning the WARN lines {@link SpotifyApiClient} logged meanwhile. */
+    private static List<String> clientWarnings(Executable body) throws Exception
+    {
+        ch.qos.logback.classic.Logger logger =
+                (ch.qos.logback.classic.Logger) LoggerFactory.getLogger(SpotifyApiClient.class);
+        ListAppender<ILoggingEvent> appender = new ListAppender<>();
+        appender.start();
+        logger.addAppender(appender);
+        try
+        {
+            body.run();
+        }
+        finally
+        {
+            logger.detachAppender(appender);
+        }
+        return appender.list.stream()
+                .filter(event -> event.getLevel() == Level.WARN)
+                .map(ILoggingEvent::getFormattedMessage)
+                .toList();
+    }
+
+    @Test
+    @DisplayName("a CHANGED failure is logged once at WARN with the operation and the hint, and again only after new values")
+    void changedIsLoggedOncePerValuesVersion() throws Exception
+    {
+        handler = request -> json("error-persisted-query-not-found.json");
+        SpotifyApiClient client = client();
+
+        List<String> warnings = clientWarnings(() ->
+        {
+            try(HttpInterface http = httpManager.getInterface())
+            {
+                assertEquals(Kind.CHANGED, kindOf(() -> client.track(http, "4cOdK2wGLETKBW3PvgPWqT")));
+                assertEquals(Kind.CHANGED, kindOf(() -> client.track(http, "4cOdK2wGLETKBW3PvgPWqT")));
+            }
+        });
+
+        assertEquals(1, warnings.size(), warnings.toString());
+        assertTrue(warnings.get(0).contains("getTrack"), warnings.get(0));
+        assertTrue(warnings.get(0).contains("PersistedQueryNotFound"), warnings.get(0));
+        assertTrue(warnings.get(0).contains("update the bot, or turn on playback.spotify.autoUpdate"), warnings.get(0));
+
+        SpotifyWebValues old = values.current();
+        assertTrue(values.offer(new SpotifyWebValues(old.version() + 1, old.operations(), old.totp())));
+        List<String> afterUpdate = clientWarnings(() ->
+        {
+            try(HttpInterface http = httpManager.getInterface())
+            {
+                assertEquals(Kind.CHANGED, kindOf(() -> client.track(http, "4cOdK2wGLETKBW3PvgPWqT")));
+                assertEquals(Kind.CHANGED, kindOf(() -> client.track(http, "4cOdK2wGLETKBW3PvgPWqT")));
+            }
+        });
+        assertEquals(1, afterUpdate.size(), "new values get one warning of their own: " + afterUpdate);
+    }
+
+    @Test
+    @DisplayName("a response that no longer parses is logged as CHANGED with its operation")
+    void parseFailureIsLoggedAsChanged() throws Exception
+    {
+        handler = request -> new MockResponse().setBody(
+                "{\"data\":{\"trackUnion\":{\"__typename\":\"Track\",\"id\":\"x\",\"name\":\"y\"}}}");
+
+        List<String> warnings = clientWarnings(() ->
+        {
+            try(HttpInterface http = httpManager.getInterface())
+            {
+                assertEquals(Kind.CHANGED, kindOf(() -> client().track(http, "4cOdK2wGLETKBW3PvgPWqT")));
+            }
+        });
+
+        assertEquals(1, warnings.size(), warnings.toString());
+        assertTrue(warnings.get(0).contains("getTrack"), warnings.get(0));
+        assertTrue(warnings.get(0).contains("playback.spotify.autoUpdate"), warnings.get(0));
+    }
+
+    @Test
+    @DisplayName("two 401s in a row log one CHANGED warning, not one per request")
+    void twoConsecutive401sLogOnce() throws Exception
+    {
+        handler = request -> json("error-unauthorized.json").setResponseCode(401);
+        SpotifyApiClient client = client();
+
+        List<String> warnings = clientWarnings(() ->
+        {
+            try(HttpInterface http = httpManager.getInterface())
+            {
+                assertEquals(Kind.CHANGED, kindOf(() -> client.track(http, "4cOdK2wGLETKBW3PvgPWqT")));
+                assertEquals(Kind.CHANGED, kindOf(() -> client.track(http, "4cOdK2wGLETKBW3PvgPWqT")));
+            }
+        });
+
+        assertEquals(1, warnings.size(), warnings.toString());
+        assertTrue(warnings.get(0).contains("getTrack"), warnings.get(0));
     }
 
     // ---- collections ----

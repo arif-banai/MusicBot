@@ -24,6 +24,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Optional;
+import java.util.concurrent.atomic.AtomicInteger;
 
 /**
  * Holds the {@link SpotifyWebValues} currently in use and lets newer ones replace them.
@@ -36,7 +37,8 @@ import java.util.Optional;
  *
  * <p>When a request shows the values have gone stale (e.g. a rotated persisted-query hash),
  * the API client calls {@link #requestRefresh()}, which runs the hook set by the auto-updater
- * so it can check for new values early.
+ * so it can check for new values early. {@link #claimChangedWarning()} lets the client warn about
+ * such a failure once per values version rather than once per request.
  *
  * @author Arif Banai (arif-banai)
  */
@@ -48,6 +50,8 @@ public final class SpotifyWebValuesProvider
     private volatile Runnable refreshHook;
     /** Whether {@link #current} came from the local override file (so a GitHub update replacing it is worth a note). */
     private volatile boolean currentIsOverride;
+    /** The values version the last "Spotify changed" warning was claimed for; 0 for none (versions start at 1). */
+    private final AtomicInteger changedWarnedVersion = new AtomicInteger();
 
     public SpotifyWebValuesProvider(SpotifyWebValues initial)
     {
@@ -118,6 +122,20 @@ public final class SpotifyWebValuesProvider
         current = candidate;
         currentIsOverride = false;
         return true;
+    }
+
+    /**
+     * Claims the one "Spotify changed" warning for the current values. Accepting newer values
+     * in {@link #offer(SpotifyWebValues)} raises the version, which makes the next claim succeed
+     * again.
+     *
+     * @return {@code true} for the first call per values version, {@code false} after that
+     */
+    public boolean claimChangedWarning()
+    {
+        int version = current.version();
+        int warned = changedWarnedVersion.get();
+        return warned != version && changedWarnedVersion.compareAndSet(warned, version);
     }
 
     /**
