@@ -19,6 +19,8 @@ import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.jetbrains.annotations.Nullable;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 import java.util.ArrayList;
 import java.util.Iterator;
@@ -39,10 +41,16 @@ import java.util.regex.Pattern;
  * cause. See {@code src/test/resources/spotify/README.md} for where every
  * {@link SpotifySong} field lives in each response.
  *
+ * <p>On album, playlist and Liked Songs pages, one malformed song (say, a missing length or an
+ * empty artist list) is dropped with a DEBUG line and the rest of the page is kept. The page is
+ * {@link SpotifyException.Kind#CHANGED} only when its structure (the items array or the total
+ * count) is missing, or when every playable item on it is malformed.
+ *
  * @author Arif Banai (arif-banai)
  */
 public final class SpotifyResponseParser
 {
+    private static final Logger LOGGER = LoggerFactory.getLogger(SpotifyResponseParser.class);
     private static final ObjectMapper MAPPER = new ObjectMapper();
     private static final Pattern NEXT_DATA = Pattern.compile(
             "<script id=\"__NEXT_DATA__\" type=\"application/json\">(.*?)</script>", Pattern.DOTALL);
@@ -169,7 +177,8 @@ public final class SpotifyResponseParser
      * so {@code name} comes back {@code ""} and {@code owner} {@code null} for those.
      *
      * <p>Local files, unavailable tracks, podcast episodes and any other non-{@code Track}
-     * item are dropped silently; they never throw.
+     * item are dropped silently; they never throw. A malformed track is dropped too, unless
+     * every playable item on the page is malformed (see the class description).
      */
     public static SpotifyPage playlistPage(JsonNode root) throws SpotifyException
     {
@@ -181,13 +190,8 @@ public final class SpotifyResponseParser
         JsonNode content = playlist.path("content");
         int total = requireInt(content, "totalCount");
 
-        List<SpotifySong> songs = new ArrayList<>();
-        for(JsonNode item : requireArray(content, "items"))
-        {
-            SpotifySong song = buildPlaylistTrack(item);
-            if(song != null)
-                songs.add(song);
-        }
+        List<SpotifySong> songs = buildItems(requireArray(content, "items"), "playlist",
+                SpotifyResponseParser::buildPlaylistTrack);
 
         return new SpotifyPage(name, owner, songs, total);
     }
@@ -202,13 +206,8 @@ public final class SpotifyResponseParser
         JsonNode tracks = root.path("data").path("me").path("library").path("tracks");
         int total = requireInt(tracks, "totalCount");
 
-        List<SpotifySong> songs = new ArrayList<>();
-        for(JsonNode item : requireArray(tracks, "items"))
-        {
-            SpotifySong song = buildLikedTrack(item);
-            if(song != null)
-                songs.add(song);
-        }
+        List<SpotifySong> songs = buildItems(requireArray(tracks, "items"), "Liked Songs",
+                SpotifyResponseParser::buildLikedTrack);
 
         return new SpotifyPage("", null, songs, total);
     }
@@ -289,30 +288,78 @@ public final class SpotifyResponseParser
     // ---- album/playlist/liked item builders ----
 
     /**
+     * Builds one song from a page item, or returns {@code null} for an item that is not a
+     * playable track.
+     */
+    @FunctionalInterface
+    private interface ItemBuilder
+    {
+        @Nullable
+        SpotifySong build(JsonNode item) throws SpotifyException;
+    }
+
+    /**
+     * Builds every playable song in {@code items}. A playable item that is malformed is dropped
+     * with a DEBUG line, so one odd entry does not cost the whole page.
+     *
+     * @param listing names the page in log lines and the exception message
+     * @throws SpotifyException with {@link SpotifyException.Kind#CHANGED} if there were playable
+     *         items and every one of them was malformed: then the response shape, not one
+     *         entry, is the likely cause
+     */
+    private static List<SpotifySong> buildItems(JsonNode items, String listing, ItemBuilder builder) throws SpotifyException
+    {
+        List<SpotifySong> songs = new ArrayList<>();
+        SpotifyException firstFailure = null;
+        int failures = 0;
+        int index = 0;
+        for(JsonNode item : items)
+        {
+            try
+            {
+                SpotifySong song = builder.build(item);
+                if(song != null)
+                    songs.add(song);
+            }
+            catch(SpotifyException e)
+            {
+                failures++;
+                if(firstFailure == null)
+                    firstFailure = e;
+                LOGGER.debug("Skipping malformed {} item {}: {}", listing, index, e.getMessage());
+            }
+            index++;
+        }
+
+        if(firstFailure != null && songs.isEmpty())
+            throw changed("every playable " + listing + " item is malformed (" + failures + ", first: "
+                    + firstFailure.getMessage() + ")");
+
+        return songs;
+    }
+
+    /**
      * Builds every playable song from an {@code albumUnion.tracksV2} node, shared by
      * {@link #album(JsonNode)} (which has a cover art URL to attach) and
      * {@link #albumTracksPage(JsonNode)} (which does not).
      */
     private static List<SpotifySong> buildAlbumTracks(JsonNode tracksV2, @Nullable String artworkUrl) throws SpotifyException
     {
-        List<SpotifySong> songs = new ArrayList<>();
-        for(JsonNode item : requireArray(tracksV2, "items"))
-        {
-            JsonNode track = item.path("track");
-            if(track.isMissingNode() || track.isNull() || !isPlayable(track))
-                continue;
-
-            songs.add(buildAlbumTrack(track, artworkUrl));
-        }
-        return songs;
+        return buildItems(requireArray(tracksV2, "items"), "album", item -> buildAlbumTrack(item, artworkUrl));
     }
 
     /**
-     * Builds a song from an {@code albumUnion.tracksV2.items[].track} node. The id comes from
-     * the track's {@code uri}, since album track items carry no {@code id} field of their own.
+     * Builds a song from an {@code albumUnion.tracksV2.items[]} entry, or returns {@code null}
+     * for a missing or unplayable track. The id comes from the track's {@code uri}, since album
+     * track items carry no {@code id} field of their own.
      */
-    private static SpotifySong buildAlbumTrack(JsonNode track, @Nullable String artworkUrl) throws SpotifyException
+    @Nullable
+    private static SpotifySong buildAlbumTrack(JsonNode item, @Nullable String artworkUrl) throws SpotifyException
     {
+        JsonNode track = item.path("track");
+        if(track.isMissingNode() || track.isNull() || !isPlayable(track))
+            return null;
+
         String id = idFromUri(track, "uri");
         String title = requireText(track, "name");
         List<String> artists = requireArtists(artistNames(track.path("artists"), "items"));

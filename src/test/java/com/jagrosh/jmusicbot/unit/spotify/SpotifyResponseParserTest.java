@@ -17,6 +17,8 @@ package com.jagrosh.jmusicbot.unit.spotify;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ArrayNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.jagrosh.jmusicbot.audio.spotify.SpotifyException;
 import com.jagrosh.jmusicbot.audio.spotify.SpotifyException.Kind;
 import com.jagrosh.jmusicbot.audio.spotify.SpotifyPage;
@@ -239,18 +241,120 @@ class SpotifyResponseParserTest
     }
 
     @Test
-    @DisplayName("a missing artists list raises SpotifyException(CHANGED), never NPE or an empty artist list")
-    void missingArtistsRaisesChanged() throws Exception
+    @DisplayName("a track with present but empty artist lists raises SpotifyException(CHANGED), never an empty artist list")
+    void emptyArtistsOnTrackRaisesChanged() throws Exception
     {
-        // id, name and duration are all present and well-formed; only firstArtist/otherArtists
-        // are absent (as opposed to present-but-empty, which is legitimate for otherArtists).
+        // id, name and duration are all present and well-formed; both artist lists are present
+        // but empty (otherArtists alone being empty is legitimate), so no artist is left.
         JsonNode malformed = MAPPER.readTree("""
                 {"data":{"trackUnion":{"__typename":"Track","id":"x","name":"y",
+                "firstArtist":{"items":[]},"otherArtists":{"items":[]},
                 "duration":{"totalMilliseconds":1000}}}}
                 """);
 
         SpotifyException ex = assertThrows(SpotifyException.class, () -> SpotifyResponseParser.track(malformed));
         assertEquals(Kind.CHANGED, ex.kind());
+        assertTrue(ex.getMessage().contains("artists"), ex.getMessage());
+    }
+
+    @Test
+    @DisplayName("a playlist item missing its name is dropped; the rest of the page still loads, in order")
+    void malformedPlaylistItemIsDropped() throws Exception
+    {
+        JsonNode root = fixture("playlist-with-local-and-unavailable.json");
+        playlistTrackData(root, "Karma - Skit").remove("name");
+
+        SpotifyPage page = SpotifyResponseParser.playlistPage(root);
+
+        assertEquals(916, page.total());
+        assertEquals(List.of("On The Regular", "Out My Way"), page.songs().stream().map(SpotifySong::title).toList());
+    }
+
+    @Test
+    @DisplayName("a playlist item whose artist list is present but empty is dropped, not the whole page")
+    void emptyArtistsPlaylistItemIsDropped() throws Exception
+    {
+        JsonNode root = fixture("playlist-with-local-and-unavailable.json");
+        ((ObjectNode) playlistTrackData(root, "On The Regular").path("artists")).putArray("items");
+
+        SpotifyPage page = SpotifyResponseParser.playlistPage(root);
+
+        assertEquals(List.of("Karma - Skit", "Out My Way"), page.songs().stream().map(SpotifySong::title).toList());
+    }
+
+    @Test
+    @DisplayName("an album track missing its uri is dropped; the album's other songs still load")
+    void malformedAlbumItemIsDropped() throws Exception
+    {
+        JsonNode root = fixture("album.json");
+        ObjectNode firstTrack = (ObjectNode) root.path("data").path("albumUnion").path("tracksV2").path("items")
+                .get(0).path("track");
+        String droppedTitle = firstTrack.path("name").asText();
+        firstTrack.remove("uri");
+
+        SpotifyPage page = SpotifyResponseParser.album(root);
+
+        assertEquals(18, page.total());
+        assertEquals(15, page.songs().size());
+        assertFalse(page.songs().stream().anyMatch(s -> s.title().equals(droppedTitle)));
+    }
+
+    @Test
+    @DisplayName("a Liked Songs item missing its length is dropped; the other liked songs still load")
+    void malformedLikedItemIsDropped() throws Exception
+    {
+        JsonNode root = fixture("liked-page.json");
+        for(JsonNode item : root.path("data").path("me").path("library").path("tracks").path("items"))
+            if(item.path("track").path("data").path("name").asText().equals("Sk8er Boi"))
+                ((ObjectNode) item.path("track").path("data")).remove("duration");
+
+        SpotifyPage page = SpotifyResponseParser.likedPage(root);
+
+        assertEquals(List.of("All The Small Things", "Ocean Avenue"), page.songs().stream().map(SpotifySong::title).toList());
+    }
+
+    @Test
+    @DisplayName("when every playable item on a page is malformed, the page raises SpotifyException(CHANGED)")
+    void everyItemMalformedRaisesChanged() throws Exception
+    {
+        JsonNode root = fixture("playlist-with-local-and-unavailable.json");
+        for(String title : List.of("On The Regular", "Karma - Skit", "Out My Way"))
+            ((ObjectNode) playlistTrackData(root, title).path("artists")).putArray("items");
+
+        SpotifyException ex = assertThrows(SpotifyException.class, () -> SpotifyResponseParser.playlistPage(root));
+        assertEquals(Kind.CHANGED, ex.kind());
+    }
+
+    @Test
+    @DisplayName("a page holding only local, unavailable and podcast items is an empty page, not an error")
+    void pageOfOnlySkippedItemsIsEmpty() throws Exception
+    {
+        JsonNode root = fixture("playlist-with-local-and-unavailable.json");
+        ArrayNode items = (ArrayNode) root.path("data").path("playlistV2").path("content").path("items");
+        for(int i = items.size() - 1; i >= 0; i--)
+        {
+            JsonNode data = items.get(i).path("itemV2").path("data");
+            if(data.path("__typename").asText().equals("Track") && data.path("playability").path("playable").asBoolean())
+                items.remove(i);
+        }
+
+        SpotifyPage page = SpotifyResponseParser.playlistPage(root);
+
+        assertTrue(page.songs().isEmpty());
+    }
+
+    /**
+     * @return the {@code itemV2.data} node of the playlist item titled {@code title}
+     */
+    private static ObjectNode playlistTrackData(JsonNode root, String title)
+    {
+        for(JsonNode item : root.path("data").path("playlistV2").path("content").path("items"))
+        {
+            JsonNode data = item.path("itemV2").path("data");
+            if(data.path("name").asText().equals(title))
+                return (ObjectNode) data;
+        }
+        throw new AssertionError("no playlist item titled " + title);
     }
 
     @Test
