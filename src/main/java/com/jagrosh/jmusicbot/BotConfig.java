@@ -84,7 +84,7 @@ public class BotConfig {
     /** Settings from environment variables; applied on top of config.txt and never written to it. */
     private Config envOverrides = ConfigFactory.empty();
     private boolean spotifyEnabled = false;
-    private boolean spotifyUseSearchSelection = true;
+    private boolean spotifyUseSearchSelection = false;
 
     public BotConfig(UserInteraction userInteraction) {
         this(userInteraction, System.getenv());
