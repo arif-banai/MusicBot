@@ -175,6 +175,37 @@ class SpotifyWebValuesUpdaterTest
     }
 
     @Test
+    @DisplayName("fetchOnce rejects a body over 512 KB, even a valid newer one, logging one WARN")
+    void fetchOnceRejectsOversizedBody() throws Exception
+    {
+        SpotifyWebValuesProvider provider = new SpotifyWebValuesProvider(SpotifyWebValues.parse(values(1)).orElseThrow());
+        String atCap = values(2) + " ".repeat(SpotifyWebValuesUpdater.MAX_BODY_BYTES - values(2).length());
+        server.enqueue(new MockResponse().setResponseCode(200).setBody(atCap + " "));
+        server.enqueue(new MockResponse().setResponseCode(200).setBody(atCap));
+        SpotifyWebValuesUpdater updater = updater(provider);
+
+        Logger logger = (Logger) LoggerFactory.getLogger(SpotifyWebValuesUpdater.class);
+        ListAppender<ILoggingEvent> appender = new ListAppender<>();
+        appender.start();
+        logger.addAppender(appender);
+        try
+        {
+            assertFalse(updater.fetchOnce(), "one byte over the cap");
+            assertEquals(1, provider.current().version());
+            assertTrue(updater.fetchOnce(), "exactly at the cap");
+        }
+        finally
+        {
+            logger.detachAppender(appender);
+        }
+
+        assertEquals(2, provider.current().version());
+        List<ILoggingEvent> warnings = appender.list.stream().filter(e -> e.getLevel() == Level.WARN).toList();
+        assertEquals(1, warnings.size());
+        assertTrue(warnings.get(0).getFormattedMessage().contains("512 KB"), warnings.get(0).getFormattedMessage());
+    }
+
+    @Test
     @DisplayName("fetchOnce keeps the previous values when the server is unreachable")
     void fetchOnceKeepsPreviousValuesWhenUnreachable() throws Exception
     {

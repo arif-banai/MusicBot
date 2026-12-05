@@ -24,8 +24,10 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.io.IOException;
+import java.io.InputStream;
 import java.net.Proxy;
 import java.net.URI;
+import java.nio.charset.StandardCharsets;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.concurrent.RejectedExecutionException;
@@ -38,8 +40,8 @@ import java.util.function.LongSupplier;
  * signals the current values are stale (a rotated persisted-query hash or TOTP secret).
  *
  * <p>The fetched document is validated the same strict way as the bundled and override copies
- * ({@link SpotifyWebValues#parse(String)}); an invalid or unreachable response leaves the
- * previous values in place. {@link SpotifyWebValuesProvider#offer(SpotifyWebValues)} only takes
+ * ({@link SpotifyWebValues#parse(String)}), and a body over 512 KB is rejected; an
+ * invalid, oversized or unreachable response leaves the previous values in place. {@link SpotifyWebValuesProvider#offer(SpotifyWebValues)} only takes
  * a higher {@code version}, so a fetch can never roll the bot back.
  *
  * <p>{@link #start(ScheduledExecutorService)} also registers {@link #refreshSoon()} as the
@@ -57,6 +59,9 @@ public final class SpotifyWebValuesUpdater
 
     /** How often the daily check runs once started. */
     public static final long FETCH_INTERVAL_HOURS = 24L;
+
+    /** The largest values document accepted; the real one is about 1 KB. */
+    public static final int MAX_BODY_BYTES = 512 * 1024;
 
     /** The shortest gap between two fetches triggered by {@link #refreshSoon()}. */
     public static final long REFRESH_COOLDOWN_MS = TimeUnit.MINUTES.toMillis(10);
@@ -183,7 +188,13 @@ public final class SpotifyWebValuesUpdater
             }
 
             ResponseBody body = response.body();
-            String json = body == null ? "" : body.string();
+            String json = body == null ? "" : readCapped(body);
+            if(json == null)
+            {
+                LOGGER.warn("Ignoring fetched Spotify web values from {}: larger than {} KB", source, MAX_BODY_BYTES / 1024);
+                return false;
+            }
+
             Optional<SpotifyWebValues> parsed = SpotifyWebValues.parse(json);
             if(parsed.isEmpty())
             {
@@ -200,6 +211,22 @@ public final class SpotifyWebValuesUpdater
         {
             LOGGER.warn("Could not fetch Spotify web values from {}: {}", source, e.getMessage());
             return false;
+        }
+    }
+
+    /**
+     * Reads at most {@value #MAX_BODY_BYTES} bytes of {@code body} as UTF-8, without trusting
+     * its stated length.
+     *
+     * @return the text, or {@code null} if the body is longer than that
+     */
+    @Nullable
+    private static String readCapped(ResponseBody body) throws IOException
+    {
+        try(InputStream in = body.byteStream())
+        {
+            byte[] bytes = in.readNBytes(MAX_BODY_BYTES + 1);
+            return bytes.length > MAX_BODY_BYTES ? null : new String(bytes, StandardCharsets.UTF_8);
         }
     }
 }
