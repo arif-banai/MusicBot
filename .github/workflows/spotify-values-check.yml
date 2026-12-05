@@ -11,6 +11,10 @@ name: Spotify Values Check
 #   the refreshed file.
 # - Values could not be found at all (Spotify likely changed the bundle
 #   shape the checker relies on): opens an issue labelled spotify-values.
+#
+# The PR and issue steps run only on master. A manual run from another
+# branch only reports: a PR built from that branch's checkout would carry
+# its unrelated commits into master.
 on:
   schedule:
     - cron: "17 6 * * *"
@@ -70,8 +74,15 @@ jobs:
         if: steps.check.outputs.exit_code == '0'
         run: echo "Spotify web values are up to date; nothing to do."
 
+      - name: Report result (not on master; no PR or issue)
+        if: github.ref != 'refs/heads/master'
+        env:
+          EXIT_CODE: ${{ steps.check.outputs.exit_code }}
+          REF: ${{ github.ref }}
+        run: echo "Checker exited $EXIT_CODE on $REF; PRs and issues are only opened from master."
+
       - name: Open or update Spotify values PR
-        if: steps.check.outputs.exit_code == '10'
+        if: github.ref == 'refs/heads/master' && steps.check.outputs.exit_code == '10'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
@@ -110,7 +121,7 @@ jobs:
           fi
 
       - name: Open issue for missing Spotify values
-        if: steps.check.outputs.exit_code == '20'
+        if: github.ref == 'refs/heads/master' && steps.check.outputs.exit_code == '20'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
