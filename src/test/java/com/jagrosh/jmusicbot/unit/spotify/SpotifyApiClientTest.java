@@ -20,6 +20,7 @@ import ch.qos.logback.classic.Level;
 import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.jagrosh.jmusicbot.audio.spotify.SpotifyApiClient;
 import com.jagrosh.jmusicbot.audio.spotify.SpotifyCollection;
 import com.jagrosh.jmusicbot.audio.spotify.SpotifyException;
@@ -514,6 +515,44 @@ class SpotifyApiClientTest
         assertEquals("spotify:album:4aawyAB9vmqN3uQ7FjRGTy", vars.path("uri").asText());
         assertEquals(0, vars.path("offset").asInt());
         assertEquals(200, vars.path("limit").asInt());
+    }
+
+    @Test
+    @DisplayName("an album past one page fetches the rest with queryAlbumTracks, and later songs share the cover")
+    void albumPagesPastFirst() throws Exception
+    {
+        // album.json holds all 18 of its items; claim 24 so a second page (6 items) is needed.
+        ObjectNode firstPage = (ObjectNode) MAPPER.readTree(text("album.json"));
+        ((ObjectNode) firstPage.path("data").path("albumUnion").path("tracksV2")).put("totalCount", 24);
+        ObjectNode laterPage = (ObjectNode) MAPPER.readTree(text("album-tracks-page.json"));
+        ((ObjectNode) laterPage.path("data").path("albumUnion").path("tracksV2")).put("totalCount", 24);
+        handler = request -> new MockResponse().setHeader("Content-Type", "application/json").setBody(
+                operation(request).equals("getAlbum") ? firstPage.toString() : laterPage.toString());
+
+        SpotifyCollection album;
+        try(HttpInterface http = httpManager.getInterface())
+        {
+            album = client().album(http, "4aawyAB9vmqN3uQ7FjRGTy");
+        }
+
+        assertEquals(2, pathfinder.size());
+        assertEquals("getAlbum", operation(pathfinder.get(0)));
+        RecordedRequest second = pathfinder.get(1);
+        assertEquals("queryAlbumTracks", operation(second));
+        JsonNode vars = variables(second);
+        assertEquals("spotify:album:4aawyAB9vmqN3uQ7FjRGTy", vars.path("uri").asText());
+        assertEquals(18, vars.path("offset").asInt(), "the next page starts after all 18 raw items");
+        assertEquals(200, vars.path("limit").asInt());
+        assertFalse(vars.has("locale"), "only the first album request sends a locale");
+        String extensions = second.getRequestUrl().queryParameter("extensions");
+        assertTrue(extensions.contains(values.current().operation("queryAlbumTracks")), extensions);
+
+        assertEquals("Global Warming", album.name());
+        assertEquals(16 + 6, album.songs().size());
+        String cover = album.songs().get(0).artworkUrl();
+        assertNotNull(cover);
+        for(SpotifySong song : album.songs().subList(16, 22))
+            assertEquals(cover, song.artworkUrl(), "a later page's song carries the album cover from page 1");
     }
 
     @Test
