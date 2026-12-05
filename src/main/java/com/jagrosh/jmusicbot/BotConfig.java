@@ -83,6 +83,8 @@ public class BotConfig {
     private boolean valid = false;
     /** Settings from environment variables; applied on top of config.txt and never written to it. */
     private Config envOverrides = ConfigFactory.empty();
+    private boolean spotifyEnabled = false;
+    private boolean spotifyUseSearchSelection = true;
 
     public BotConfig(UserInteraction userInteraction) {
         this(userInteraction, System.getenv());
@@ -333,6 +335,11 @@ public class BotConfig {
         transforms = TRANSFORMS.getConfig(config);
         ytDlpSettings = YtDlpSettings.fromConfig(config);
 
+        
+        // Handle search selection option safely
+        spotifyEnabled = SPOTIFY_ENABLED.getBoolean(config);
+        spotifyUseSearchSelection = SPOTIFY_USE_SEARCH_SELECTION.getBoolean(config);
+        
         // Handle audiosources - pass migrated user config to check which sources were explicitly set
         loadAudioSources(config, migratedUserConfig);
         
@@ -676,5 +683,15 @@ public class BotConfig {
 
     public YtDlpSettings getYtDlpSettings() {
         return ytDlpSettings;
+    }
+    
+    public boolean isSpotifyEnabled()
+    {
+        return spotifyEnabled;
+    }
+
+    public boolean isSpotifyUseSearchSelection()
+    {
+        return spotifyUseSearchSelection;
     }
 }

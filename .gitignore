@@ -4,6 +4,7 @@
 /test/
 *.json
 *.txt
+!requirements.txt
 nb*.xml
 
 # IDEs
@@ -38,3 +39,4 @@ Thumbs.db
 .superpowers/
 /website/**/__pycache__/
 /website/.pytest_cache/
+ytdlp-library/

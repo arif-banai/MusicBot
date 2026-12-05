@@ -102,7 +102,11 @@ public enum ConfigOption {
     YTDLP_MATCHING_ENABLED("ytdlp.matching.enabled", ConfigType.BOOLEAN, false, "Offer a similar song from the library when a song is queued or starts playing"),
     YTDLP_MATCHING_DURATION_TOLERANCE_SECONDS("ytdlp.matching.durationToleranceSeconds", ConfigType.INT, false, "Allowed difference in length, in seconds (at least this; widens to 10% of the shorter song)"),
     YTDLP_MATCHING_MIN_SCORE("ytdlp.matching.minScore", ConfigType.DOUBLE, false, "How similar cleaned-up titles/artists must be, 0.0-1.0 (higher = stricter)"),
-    YTDLP_MATCHING_ALIGN_SWITCH("ytdlp.matching.alignSwitch", ConfigType.BOOLEAN, false, "Try to line up Switch to library copy with the same point in the song, instead of starting at 0:00");
+    YTDLP_MATCHING_ALIGN_SWITCH("ytdlp.matching.alignSwitch", ConfigType.BOOLEAN, false, "Try to line up Switch to library copy with the same point in the song, instead of starting at 0:00"),
+	
+    // Spotify options
+    SPOTIFY_ENABLED("spotify.enabled", ConfigType.BOOLEAN, false, "Enable resolving Spotify tracks and playlists via Python scraper"),
+    SPOTIFY_USE_SEARCH_SELECTION("spotify.use_search_selection", ConfigType.BOOLEAN, false, "Present an interactive selection menu with top YouTube matches instead of auto-playing the best match");
     
     private final String key;
     private final ConfigType type;
