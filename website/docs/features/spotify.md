@@ -82,8 +82,8 @@ on), plus **Skip this song** as the last option.
 - **Timing:** the menu is posted while the song before it is still playing, so it's usually already answered by
   the time the Spotify song's turn comes up. If a track is pasted on its own with nothing playing, it's asked
   right away instead, the same as `/search`.
-- **Not answered in time:** if nobody picks by the song's turn (about a minute, if it was only just posted), the
-  song is skipped: "No one picked a match for *Song*, skipped." The queue moves on.
+- **Not answered in time:** if nobody picks by the song's turn, or within a minute of the menu being posted if
+  that's later, the song is skipped: "No one picked a match for *Song*, skipped." The queue moves on.
 - Stopping, skipping or clearing the queue closes any menu that's still open.
 
 Set `askWhenUnsure = false` to skip unsure songs automatically instead of asking.

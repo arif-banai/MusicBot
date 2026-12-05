@@ -42,6 +42,7 @@ import java.util.concurrent.CompletionException;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
+import java.util.function.LongSupplier;
 
 /**
  * Picks the YouTube video for each queued Spotify song in one guild (spec section 3).
@@ -77,7 +78,10 @@ public class SpotifyPlayback
 {
     /** How long a song's turn waits for its YouTube search before skipping it. */
     public static final Duration SEARCH_TIMEOUT = Duration.ofSeconds(30);
-    /** How long people have to answer a menu opened at the song's turn. */
+    /**
+     * How long people have to answer a menu: one opened at the song's turn gets this from then;
+     * one opened ahead gets at least this from when it was posted.
+     */
     public static final Duration MENU_DEADLINE = Duration.ofSeconds(60);
     /** Songs whose pick is remembered for this run (repeat, re-queue), least recently used dropped first. */
     static final int MAX_REMEMBERED_PICKS = 2000;
@@ -97,6 +101,8 @@ public class SpotifyPlayback
     private final SpotifyNotifier notifier;
     private final boolean askWhenUnsure;
     private final Duration searchTimeout;
+    private final LongSupplier clockMs;
+    private final MenuTimer menuTimer;
 
     /** Spotify song id to the YouTube track picked for it (never played itself; cloned per use). */
     private final Map<String, AudioTrack> picks = new LinkedHashMap<>(16, 0.75f, true)
@@ -130,6 +136,8 @@ public class SpotifyPlayback
         CompletableFuture<Optional<AudioTrack>> menu;
         /** The posted menu's own answer, once {@code open} returned: closes exactly that menu. */
         CompletableFuture<Optional<AudioTrack>> posted;
+        /** When {@link #posted}'s menu was posted (Unix ms); 0 until {@code open} returned. */
+        long postedAtMs;
         boolean dropped;
         String dropReason;
 
@@ -177,12 +185,35 @@ public class SpotifyPlayback
     public SpotifyPlayback(long guildId, SpotifyMatchResolver resolver, @Nullable SpotifyMatchMenu prompts,
                            SpotifyNotifier notifier, boolean askWhenUnsure, Duration searchTimeout)
     {
+        this(guildId, resolver, prompts, notifier, askWhenUnsure, searchTimeout, System::currentTimeMillis,
+                (delay, task) -> CompletableFuture.delayedExecutor(delay.toMillis(), TimeUnit.MILLISECONDS).execute(task));
+    }
+
+    /**
+     * @param clockMs the current time in Unix milliseconds, for how long a menu has been open
+     * @param menuTimer runs a menu's end-of-window check later; tests run it by hand
+     */
+    public SpotifyPlayback(long guildId, SpotifyMatchResolver resolver, @Nullable SpotifyMatchMenu prompts,
+                           SpotifyNotifier notifier, boolean askWhenUnsure, Duration searchTimeout,
+                           LongSupplier clockMs, MenuTimer menuTimer)
+    {
         this.guildId = guildId;
         this.resolver = resolver;
         this.prompts = prompts;
         this.notifier = notifier;
         this.askWhenUnsure = askWhenUnsure;
         this.searchTimeout = searchTimeout;
+        this.clockMs = clockMs;
+        this.menuTimer = menuTimer;
+    }
+
+    /**
+     * Runs a task once a delay has passed, off the caller's thread.
+     */
+    @FunctionalInterface
+    public interface MenuTimer
+    {
+        void runAfter(Duration delay, Runnable task);
     }
 
     /**
@@ -254,8 +285,11 @@ public class SpotifyPlayback
      * Picks the YouTube track now that the song's turn has come. Never blocks.
      *
      * @param previousSongWasPlaying whether another song played before this one (so a menu
-     *                               opened ahead of time had its chance); if not, an unanswered
-     *                               menu gets {@link #MENU_DEADLINE} from now
+     *                               opened ahead of time had its chance). If so, an unanswered
+     *                               menu is skipped now once it has been open
+     *                               {@link #MENU_DEADLINE}, and otherwise kept open until then,
+     *                               counted from its posting; if not, it gets
+     *                               {@link #MENU_DEADLINE} from now
      * @return completes with the track to play (a fresh clone carrying the song), or fails with a
      *         readable sentence; cancelled if the pick is dropped
      */
@@ -524,18 +558,25 @@ public class SpotifyPlayback
         }
         else if (!menu.isDone())
         {
+            // Open, but no song played meanwhile: give people the turn's deadline to answer.
+            Duration left = MENU_DEADLINE;
             if (previousSongWasPlaying)
             {
                 // Asked while the previous song played, and nobody answered by this song's turn.
-                // Fail first: it marks the lookup dropped, so a menu still being posted is closed
-                // by postMenu once posted.
-                fail(current, noPickMessage(song), false);
-                closeMenu(current.lookup, noPickMessage(song));
-                return;
+                // Every menu gets its full window from posting: one posted just before the turn
+                // (a song added while the last one ended) stays open for the rest of it.
+                left = MENU_DEADLINE.minusMillis(openForMs(current.lookup));
+                if (left.isZero() || left.isNegative())
+                {
+                    // Fail first: it marks the lookup dropped, so a menu still being posted is
+                    // closed by postMenu once posted.
+                    fail(current, noPickMessage(song), false);
+                    closeMenu(current.lookup, noPickMessage(song));
+                    return;
+                }
             }
-            // Open, but no song played meanwhile: give people the turn's deadline to answer.
             CompletableFuture<Optional<AudioTrack>> open = menu;
-            CompletableFuture.delayedExecutor(MENU_DEADLINE.toMillis(), TimeUnit.MILLISECONDS).execute(() ->
+            menuTimer.runAfter(left, () ->
             {
                 if (isPending(current) && !open.isDone())
                 {
@@ -545,6 +586,19 @@ public class SpotifyPlayback
             });
         }
         menu.whenComplete((choice, error) -> onAnswered(current, unsure, choice, error));
+    }
+
+    /**
+     * @return how long the lookup's menu has been posted, or 0 while it is still being posted
+     */
+    private long openForMs(Lookup lookup)
+    {
+        long postedAt;
+        synchronized (this)
+        {
+            postedAt = lookup.postedAtMs;
+        }
+        return postedAt == 0 ? 0 : Math.max(0, clockMs.getAsLong() - postedAt);
     }
 
     private void onAnswered(Turn current, Unsure unsure, Optional<AudioTrack> choice, Throwable error)
@@ -606,6 +660,7 @@ public class SpotifyPlayback
         SpotifySong song = lookup.track.song();
         RequestMetadata rm = metadataOf(lookup.track);
         CompletableFuture<Optional<AudioTrack>> answer;
+        long postingAt = clockMs.getAsLong();
         try
         {
             answer = prompts.open(guildId, rm.channelId, rm.getOwner(), song, unsure.candidates(), deadline);
@@ -643,7 +698,10 @@ public class SpotifyPlayback
         synchronized (this)
         {
             if (lookup.menu == reserved)
+            {
                 lookup.posted = answer;
+                lookup.postedAtMs = postingAt;
+            }
             droppedMeanwhile = lookup.dropped;
         }
         if (droppedMeanwhile)

@@ -70,6 +70,12 @@ class SpotifyPlaybackTest
     private SpotifyMatchResolver resolver;
     private List<String> posts;
     private FakeMenu menu;
+    /** The playback's clock, in Unix ms, for the menu window; tests move it by hand. */
+    private final java.util.concurrent.atomic.AtomicLong now = new java.util.concurrent.atomic.AtomicLong(1_000_000L);
+    /** Menu-window timers the playback asked for, run by hand. */
+    private final List<Timer> timers = new CopyOnWriteArrayList<>();
+
+    private record Timer(Duration delay, Runnable task) {}
 
     @BeforeEach
     void setUp()
@@ -116,7 +122,7 @@ class SpotifyPlaybackTest
     private SpotifyPlayback playback(SpotifyMatchMenu prompts, boolean ask, Duration searchTimeout)
     {
         return new SpotifyPlayback(GUILD_ID, resolver, prompts, (channel, text) -> posts.add(channel + ":" + text),
-                ask, searchTimeout);
+                ask, searchTimeout, now::get, (delay, task) -> timers.add(new Timer(delay, task)));
     }
 
     private void resolves(SpotifySong song, CompletableFuture<Resolution> result)
@@ -382,7 +388,7 @@ class SpotifyPlaybackTest
     class Menu
     {
         @Test
-        @DisplayName("Unsure ahead of time opens the menu with no deadline; unanswered at the turn it's skipped and closed")
+        @DisplayName("Unsure ahead of time opens the menu with no deadline; open 60 s or more and unanswered at the turn, it's skipped and closed")
         void unansweredAtTurnSkipped()
         {
             resolves(SONG, CompletableFuture.completedFuture(unsure()));
@@ -395,11 +401,94 @@ class SpotifyPlaybackTest
             assertEquals(CHANNEL_ID, menu.opened.get(0).channelId);
             assertEquals(REQUESTER_ID, menu.opened.get(0).requesterId);
 
+            now.addAndGet(61_000L);
             CompletableFuture<AudioTrack> pick = playback.pickNow(head, true);
 
             assertEquals("No one picked a match for Song, skipped.", failureMessage(pick));
             assertEquals(List.of("No one picked a match for Song, skipped."), menu.closed);
             assertTrue(posts.isEmpty()); // the closed menu says it
+        }
+
+        @Test
+        @DisplayName("an ahead menu open exactly 60 s at the turn is skipped then too")
+        void aheadMenuOpenExactlyFullWindowSkipped()
+        {
+            resolves(SONG, CompletableFuture.completedFuture(unsure()));
+            SpotifyPlayback playback = playback(menu, true, Duration.ofSeconds(30));
+            SpotifyAudioTrack head = queued(SONG);
+            playback.prefetch(head);
+
+            now.addAndGet(60_000L);
+            CompletableFuture<AudioTrack> pick = playback.pickNow(head, true);
+
+            assertEquals("No one picked a match for Song, skipped.", failureMessage(pick));
+            assertTrue(timers.isEmpty());
+        }
+
+        @Test
+        @DisplayName("an ahead menu open less than 60 s at the turn stays open; an answer after the turn plays the pick")
+        void shortAheadWindowStaysOpen() throws Exception
+        {
+            resolves(SONG, CompletableFuture.completedFuture(unsure()));
+            SpotifyPlayback playback = playback(menu, true, Duration.ofSeconds(30));
+            SpotifyAudioTrack head = queued(SONG);
+            playback.prefetch(head);
+
+            now.addAndGet(5_000L); // the song before it ended 5 s after the menu was posted
+            CompletableFuture<AudioTrack> pick = playback.pickNow(head, true);
+
+            assertFalse(pick.isDone(), "the placeholder waits, as for a menu asked at the turn");
+            assertTrue(menu.closed.isEmpty());
+            assertEquals(1, menu.opened.size(), "the same menu, not a second one");
+            assertEquals(List.of(Duration.ofSeconds(55)), timers.stream().map(Timer::delay).toList(),
+                    "the rest of its 60 s, counted from posting");
+
+            menu.opened.get(0).answer.complete(Optional.of(video("chosen00000")));
+
+            AudioTrack picked = pick.get(2, TimeUnit.SECONDS);
+            assertEquals("chosen00000", picked.getIdentifier());
+            assertCarriesOrigin(picked, SONG);
+            timers.get(0).task().run(); // the window ending later does nothing
+            assertTrue(menu.closed.isEmpty());
+            assertTrue(posts.isEmpty());
+        }
+
+        @Test
+        @DisplayName("an ahead menu kept open past its turn expires at posting + 60 s: skipped and closed")
+        void shortAheadWindowExpiresAtPostingPlus60s()
+        {
+            resolves(SONG, CompletableFuture.completedFuture(unsure()));
+            SpotifyPlayback playback = playback(menu, true, Duration.ofSeconds(30));
+            SpotifyAudioTrack head = queued(SONG);
+            playback.prefetch(head);
+            now.addAndGet(20_000L);
+            CompletableFuture<AudioTrack> pick = playback.pickNow(head, true);
+            assertEquals(Duration.ofSeconds(40), timers.get(0).delay());
+
+            now.addAndGet(40_000L);
+            timers.get(0).task().run();
+
+            assertEquals("No one picked a match for Song, skipped.", failureMessage(pick));
+            assertEquals(List.of("No one picked a match for Song, skipped."), menu.closed);
+            assertTrue(posts.isEmpty()); // the closed menu says it
+            menu.opened.get(0).answer.complete(Optional.of(video("tooLate0000")));
+            assertTrue(pick.isCompletedExceptionally(), "a late answer changes nothing");
+        }
+
+        @Test
+        @DisplayName("an ahead menu still being posted when the turn comes gets its full 60 s")
+        void aheadMenuPostedAfterTurnGetsFullWindow()
+        {
+            resolves(SONG, CompletableFuture.completedFuture(unsure()));
+            SpotifyPlayback playback = playback(menu, true, Duration.ofSeconds(30));
+            SpotifyAudioTrack head = queued(SONG);
+            CompletableFuture<AudioTrack>[] pick = new CompletableFuture[1];
+            menu.beforeOpen = () -> pick[0] = playback.pickNow(head, true);
+
+            playback.prefetch(head);
+
+            assertFalse(pick[0].isDone());
+            assertEquals(List.of(Duration.ofSeconds(60)), timers.stream().map(Timer::delay).toList());
         }
 
         @Test
@@ -541,14 +630,18 @@ class SpotifyPlaybackTest
             SpotifyPlayback playback = playback(menu, true, Duration.ofSeconds(30));
             SpotifyAudioTrack head = queued(SONG);
             List<CompletableFuture<AudioTrack>> pick = new ArrayList<>();
-            // The song's turn arrives between reserving the menu and posting it.
-            menu.beforeOpen = () -> pick.add(playback.pickNow(head, true));
+            // The song's turn arrives, and is skipped, between reserving the menu and posting it.
+            menu.beforeOpen = () ->
+            {
+                pick.add(playback.pickNow(head, true));
+                playback.drop(head);
+            };
 
             playback.prefetch(head);
 
-            assertEquals("No one picked a match for Song, skipped.", failureMessage(pick.get(0)));
+            assertTrue(pick.get(0).isCancelled());
             assertEquals(1, menu.opened.size());
-            assertEquals("close:No one picked a match for Song, skipped.", menu.events.get(menu.events.size() - 1),
+            assertEquals("close:Skipped.", menu.events.get(menu.events.size() - 1),
                     "the menu posted late must be closed after it was posted: " + menu.events);
         }
 
