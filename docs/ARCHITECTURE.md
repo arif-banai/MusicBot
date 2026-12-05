@@ -160,9 +160,16 @@ ordinary YouTube track.
 | `SpotifyMatchResolver` / `SpotifyMatchStore` | Scores YouTube search results against a Spotify song and remembers picks (`spotify-matches.json`) |
 | `SpotifyPlayback` / `SpotifyMatchPrompt` | Per-guild: picks the next Spotify song's video one song ahead, and runs the "pick a match" select menu when nothing is confident |
 
+**Keeping it working**: `.github/workflows/spotify-values-check.yml` runs a script (`scripts/spotify_values_check.py`)
+on a daily schedule that reads Spotify's public web-player code and compares it with the bundled
+`src/main/resources/spotify/web-values.json`. It never runs the bot and never logs in; it opens a pull request
+when the values have changed (or an issue if it can't find them at all), for the project owner to merge into a
+patch release. A bot with `playback.spotify.autoUpdate = true` picks up a merged fix from GitHub directly,
+without waiting for that release.
+
 **The `playPrepared` swap**: every track handed to the player goes through `AudioHandler.playPrepared()`. For a
 queued `SpotifyAudioTrack` placeholder, `AudioHandler` swaps in the YouTube track `SpotifyPlayback` already picked
-(or starts picking it) *before* that track reaches yt-dlp-library preparation — so the yt-dlp library, "Switch to
+(or starts picking it) *before* that track reaches yt-dlp-library preparation, so the yt-dlp library, "Switch to
 library copy" suggestions and everything else downstream see one ordinary YouTube track, never the Spotify
 placeholder.
 
