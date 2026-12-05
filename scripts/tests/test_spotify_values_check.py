@@ -87,6 +87,35 @@ def test_changed_hash_exit_10_with_write_updates_file(tmp_path):
     assert raw.endswith("\n") and not raw.endswith("\n\n")
 
 
+def test_changed_totp_exit_10_with_write_updates_file(tmp_path):
+    """A TOTP-only rotation: the newest secret (v61) is missing and the rest
+    are listed oldest first. --write must add it, list the secrets newest
+    first with their JS escapes undone, bump the version and leave every
+    operation hash alone."""
+    values_path = tmp_path / "web-values.json"
+    data = json.loads(SAMPLE_VALUES.read_text())
+    original_version = data["version"]
+    original_operations = dict(data["operations"])
+    expected_totp = data["totp"]
+    data["totp"] = sorted(
+        (entry for entry in data["totp"] if entry["v"] != 61), key=lambda entry: entry["v"]
+    )
+    values_path.write_text(json.dumps(data, indent=2) + "\n")
+
+    result = run_checker(values_path, SAMPLE_BUNDLE, extra_args=["--write"])
+
+    assert result.returncode == 10, result.stdout + result.stderr
+    assert "totp" in result.stdout
+    assert "operations." not in result.stdout, "no hash changed"
+
+    updated = json.loads(values_path.read_text())
+    assert updated["version"] == original_version + 1
+    assert updated["operations"] == original_operations
+    assert [entry["v"] for entry in updated["totp"]] == [61, 60, 59]
+    assert updated["totp"] == expected_totp
+    assert updated["totp"][1]["secret"] == 'OmE{ZA.J^":0FG\\Uz?[@WW'
+
+
 def test_missing_operation_exit_20_names_it(tmp_path):
     values_path = tmp_path / "web-values.json"
     shutil.copy(SAMPLE_VALUES, values_path)
