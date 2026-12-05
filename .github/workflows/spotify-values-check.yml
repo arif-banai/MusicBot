@@ -1,0 +1,139 @@
+name: Spotify Values Check
+
+# Daily check that the bundled Spotify web-player values
+# (src/main/resources/spotify/web-values.json: GraphQL persisted-query
+# hashes and TOTP secrets) are still current. Spotify rotates these without
+# notice. This workflow only reads Spotify's public web player; it never
+# runs the bot and never logs in.
+#
+# - Up to date: nothing happens.
+# - Values changed: opens (or updates) a PR from chore/spotify-values with
+#   the refreshed file.
+# - Values could not be found at all (Spotify likely changed the bundle
+#   shape the checker relies on): opens an issue labelled spotify-values.
+on:
+  schedule:
+    - cron: "17 6 * * *"
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+  pull-requests: write
+  issues: write
+
+jobs:
+  check:
+    name: Check Spotify web values
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+
+      - name: Set up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+
+      - name: Install pytest
+        run: pip install pytest
+
+      - name: Run checker tests
+        run: python -m pytest scripts/tests -q
+
+      - name: Run Spotify values check
+        id: check
+        run: |
+          set +e
+          python scripts/spotify_values_check.py \
+            --values src/main/resources/spotify/web-values.json \
+            --write > check-output.txt 2>&1
+          CODE=$?
+          set -e
+          cat check-output.txt
+          echo "exit_code=$CODE" >> "$GITHUB_OUTPUT"
+
+          # A fenced copy of the script output for the PR/issue body: the
+          # values are hashes and TOTP secrets that contain backslashes,
+          # quotes and asterisks, which plain Markdown would mangle.
+          {
+            echo '```text'
+            cat check-output.txt
+            echo '```'
+          } > body.md
+
+      - name: Report up to date
+        if: steps.check.outputs.exit_code == '0'
+        run: echo "Spotify web values are up to date; nothing to do."
+
+      - name: Open or update Spotify values PR
+        if: steps.check.outputs.exit_code == '10'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          BRANCH=chore/spotify-values
+          VALUES_FILE=src/main/resources/spotify/web-values.json
+
+          EXISTING_PR=$(gh pr list --head "$BRANCH" --state open --json number --jq '.[0].number // empty')
+
+          git fetch origin "$BRANCH" 2>/dev/null || true
+          REMOTE_CONTENT=""
+          if git show-ref --verify --quiet "refs/remotes/origin/$BRANCH"; then
+            REMOTE_CONTENT=$(git show "origin/$BRANCH:$VALUES_FILE" 2>/dev/null || true)
+          fi
+          LOCAL_CONTENT=$(cat "$VALUES_FILE")
+
+          if [ -n "$EXISTING_PR" ] && [ "$REMOTE_CONTENT" = "$LOCAL_CONTENT" ]; then
+            echo "PR #$EXISTING_PR is already open from $BRANCH with these exact values; nothing to push."
+          else
+            git config user.name "github-actions[bot]"
+            git config user.email "github-actions[bot]@users.noreply.github.com"
+            git checkout -B "$BRANCH"
+            git add "$VALUES_FILE"
+            git commit -m "chore: update Spotify web values"
+            git push --force origin "$BRANCH"
+          fi
+
+          if [ -n "$EXISTING_PR" ]; then
+            echo "PR #$EXISTING_PR is already open from $BRANCH; updating its description."
+            gh pr edit "$EXISTING_PR" --body-file body.md
+          else
+            gh pr create \
+              --title "chore: update Spotify web values" \
+              --body-file body.md \
+              --base master \
+              --head "$BRANCH"
+          fi
+
+      - name: Open issue for missing Spotify values
+        if: steps.check.outputs.exit_code == '20'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh label create spotify-values \
+            --description "Bundled Spotify web-player values need attention" \
+            --color ededed || true
+
+          EXISTING_ISSUE=$(gh issue list --label spotify-values --state open --json number --jq '.[0].number // empty')
+
+          if [ -n "$EXISTING_ISSUE" ]; then
+            echo "Issue #$EXISTING_ISSUE is already open with label spotify-values; skipping."
+          else
+            gh issue create \
+              --title "Spotify values check: values not found" \
+              --label spotify-values \
+              --body-file body.md
+          fi
+
+      - name: Fail on unexpected exit code
+        if: |
+          steps.check.outputs.exit_code != '0' &&
+          steps.check.outputs.exit_code != '10' &&
+          steps.check.outputs.exit_code != '20'
+        run: |
+          echo "Unexpected exit code ${{ steps.check.outputs.exit_code }} from spotify_values_check.py"
+          exit 1
