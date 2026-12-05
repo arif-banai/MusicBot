@@ -16,6 +16,7 @@
 package com.jagrosh.jmusicbot.commands.v1.owner;
 
 import java.nio.file.Files;
+import java.nio.file.Path;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Arrays;
@@ -28,6 +29,7 @@ import com.jagrosh.jmusicbot.Bot;
 import com.jagrosh.jmusicbot.BotConfig;
 import com.jagrosh.jmusicbot.audio.AudioHandler;
 import com.jagrosh.jmusicbot.audio.AudioSource;
+import com.jagrosh.jmusicbot.audio.spotify.SpotifyService;
 import com.jagrosh.jmusicbot.commands.v1.OwnerCommand;
 import com.jagrosh.jmusicbot.playlist.PlaylistLoader;
 import com.jagrosh.jmusicbot.utils.OtherUtil;
@@ -37,6 +39,7 @@ import net.dv8tion.jda.api.JDAInfo;
 import net.dv8tion.jda.api.Permission;
 import net.dv8tion.jda.api.entities.channel.ChannelType;
 import net.dv8tion.jda.api.utils.FileUpload;
+import org.jetbrains.annotations.Nullable;
 
 /**
  *
@@ -163,6 +166,8 @@ public class DebugCmd extends OwnerCommand
         sb.append("  Disabled: ").append(disabled.isEmpty() ? "none" : disabled).append("\n");
         
         sb.append("  YouTube OAuth: ").append(formatYouTubeOAuthStatus(config)).append("\n");
+        sb.append("  Spotify: ").append(formatSpotifyStatus(config, bot.getSpotify(),
+                OtherUtil.getPath(SpotifyService.COOKIE_FILE))).append("\n");
     }
     
     private void appendPlaylistsSection(StringBuilder sb)
@@ -301,6 +306,21 @@ public class DebugCmd extends OwnerCommand
         return "enabled (" + (tokenExists ? "token present" : "no token") + ")";
     }
     
+    /**
+     * @param cookieFile {@code spotifycookie.txt}; only whether it exists is shown, never its contents
+     * @return {@code disabled}, {@code enabled (login off)} or
+     *         {@code enabled (login: <state>, cookie file present|absent)}
+     */
+    public static String formatSpotifyStatus(BotConfig config, @Nullable SpotifyService spotify, Path cookieFile)
+    {
+        if (!config.isSpotifyEnabled())
+            return "disabled";
+        if (!config.isSpotifyLoginEnabled() || spotify == null)
+            return "enabled (login off)";
+        return "enabled (login: " + spotify.login().state() + ", cookie file "
+                + (Files.exists(cookieFile) ? "present" : "absent") + ")";
+    }
+
     private String formatNumber(long number)
     {
         return String.format("%,d", number);

@@ -158,7 +158,7 @@ def test_no_stale_jar_versions(site_dir):
 # ---------- Task 3: feature and help pages ----------
 
 FEATURES = ["features/slash-commands", "features/now-playing", "features/queue-history-playlists",
-            "features/ytdlp-library", "features/dj-role", "features/sources", "features/gui"]
+            "features/ytdlp-library", "features/spotify", "features/dj-role", "features/sources", "features/gui"]
 
 
 @pytest.mark.parametrize("slug", FEATURES + ["help/troubleshooting", "help/faq"])
@@ -167,7 +167,10 @@ def test_feature_and_help_pages_written(site_dir, slug):
 
 
 # The desktop app page has no media until its deferred screenshot exists (phase 4 plan, Task 1).
-@pytest.mark.parametrize("slug", [f for f in FEATURES if f != "features/gui"])
+NO_MEDIA_YET = {"features/gui"}
+
+
+@pytest.mark.parametrize("slug", [f for f in FEATURES if f not in NO_MEDIA_YET])
 def test_feature_pages_have_a_media_slot(site_dir, slug):
     assert soup(built(site_dir, slug)).select(".oa-media")
 

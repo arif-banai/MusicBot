@@ -39,8 +39,9 @@ have one voice channel playing at a time.
 
 ## Can I play Spotify links?
 
-Not today. Spotify doesn't allow streaming its music to other apps. Use a YouTube or SoundCloud link, or a playlist
-file with song names.
+Yes, once the bot owner turns it on. The bot reads the song list from Spotify and plays each song from YouTube;
+tracks, albums and public playlists work with no Spotify account, and an optional Spotify login unlocks private
+playlists and Liked Songs. See [Spotify links](../features/spotify.md).
 
 ## Can it play my own music files?
 

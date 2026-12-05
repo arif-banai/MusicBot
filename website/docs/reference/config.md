@@ -41,6 +41,11 @@ backslashes, because a single backslash starts an escape sequence.
 | `playback.skipRatio` | `0.55` | Share of listeners who must vote to skip a song. Servers can override it with `setskip`. |
 | `playback.youtube.useOAuth` | `false` | If YouTube songs fail with "Sign in to confirm you're not a bot" or "Video unavailable", set this to `true`. See [below](#signing-in-to-youtube). |
 | `playback.bilibili.browserCookie` | `false` | Send the anonymous browser ID cookie Bilibili gives every visitor. Try it if Bilibili keeps rate-limiting the bot. No account is involved. |
+| `playback.spotify.enabled` | `false` | Play Spotify track, album and playlist links, read from Spotify and played from YouTube. See [Spotify links](../features/spotify.md). |
+| `playback.spotify.login` | `false` | Log into a Spotify account so private playlists and Liked Songs (`spotify:liked`) work. |
+| `playback.spotify.maxTracks` | `1000` | Most songs to load from one Spotify playlist, album or Liked Songs. |
+| `playback.spotify.askWhenUnsure` | `true` | Ask with a menu when the bot isn't sure which YouTube video is the right song. `false` skips those songs instead. |
+| `playback.spotify.autoUpdate` | `false` | Download updated Spotify web-player settings from the MusicBot GitHub repo once a day. |
 | `playback.audioSources.youtube` | `true` | Allow YouTube. |
 | `playback.audioSources.soundcloud` | `true` | Allow SoundCloud. |
 | `playback.audioSources.bandcamp` | `true` | Allow Bandcamp. |

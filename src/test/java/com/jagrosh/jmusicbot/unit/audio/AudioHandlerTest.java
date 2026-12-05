@@ -18,12 +18,27 @@ package com.jagrosh.jmusicbot.unit.audio;
 import com.jagrosh.jmusicbot.TestBase;
 import com.jagrosh.jmusicbot.audio.AudioHandler;
 import com.jagrosh.jmusicbot.audio.QueuedTrack;
+import com.jagrosh.jmusicbot.audio.RequestMetadata;
+import com.jagrosh.jmusicbot.audio.spotify.SpotifyApiClient;
+import com.jagrosh.jmusicbot.audio.spotify.SpotifyAudioSourceManager;
+import com.jagrosh.jmusicbot.audio.spotify.SpotifyAudioTrack;
+import com.jagrosh.jmusicbot.audio.spotify.SpotifyMatchResolver;
+import com.jagrosh.jmusicbot.audio.spotify.SpotifyMatchResolver.Confident;
+import com.jagrosh.jmusicbot.audio.spotify.SpotifyMatchResolver.NotFound;
+import com.jagrosh.jmusicbot.audio.spotify.SpotifyMatchResolver.Resolution;
+import com.jagrosh.jmusicbot.audio.spotify.SpotifyOrigin;
+import com.jagrosh.jmusicbot.audio.spotify.SpotifyService;
+import com.jagrosh.jmusicbot.audio.spotify.SpotifySong;
 import com.jagrosh.jmusicbot.settings.QueueType;
 import com.jagrosh.jmusicbot.settings.RepeatMode;
+import com.jagrosh.jmusicbot.testutil.audio.FakeSourceTrack;
+import com.jagrosh.jmusicbot.utils.FormatUtil;
 import com.jagrosh.jmusicbot.ytdlp.LibraryAudioTrack;
 import com.jagrosh.jmusicbot.ytdlp.LibraryEntry;
 import com.jagrosh.jmusicbot.ytdlp.YtDlpPrompt;
 import com.jagrosh.jmusicbot.ytdlp.YtDlpService;
+import com.sedmelluq.discord.lavaplayer.player.AudioPlayer;
+import com.sedmelluq.discord.lavaplayer.player.DefaultAudioPlayerManager;
 import com.sedmelluq.discord.lavaplayer.tools.FriendlyException;
 import com.sedmelluq.discord.lavaplayer.track.AudioTrack;
 import com.sedmelluq.discord.lavaplayer.track.AudioTrackEndReason;
@@ -31,8 +46,12 @@ import com.sedmelluq.discord.lavaplayer.track.AudioTrackInfo;
 import com.sedmelluq.discord.lavaplayer.track.InternalAudioTrack;
 import com.sedmelluq.discord.lavaplayer.track.playback.AudioFrameBuffer;
 import com.sedmelluq.discord.lavaplayer.track.playback.AudioTrackExecutor;
+import com.sedmelluq.discord.lavaplayer.track.playback.LocalAudioTrackExecutor;
 import net.dv8tion.jda.api.entities.SelfMember;
 import net.dv8tion.jda.api.entities.GuildVoiceState;
+import net.dv8tion.jda.api.entities.channel.middleman.GuildMessageChannel;
+import net.dv8tion.jda.api.requests.restaction.MessageCreateAction;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -40,6 +59,7 @@ import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 
+import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
@@ -1533,6 +1553,585 @@ public class AudioHandlerTest extends TestBase {
             audioHandler.onTrackEnd(audioPlayer, copy, AudioTrackEndReason.REPLACED);
 
             verify(bot, never()).closeAudioConnection(GUILD_ID);
+        }
+    }
+
+    // ==================== Spotify playback ====================
+
+    @Nested
+    @DisplayName("Spotify playback")
+    class SpotifyPlaybackTests
+    {
+        private static final long CHANNEL_ID = 42L;
+        private final SpotifySong song = new SpotifySong("4cOdK2wGLETKBW3PvgPWqT", "Song", List.of("Artist"),
+                200_000L, null, "https://i.scdn.co/image/cover");
+        private final SpotifySong other = new SpotifySong("0VjIjW4GlUZAMYd2vXMi3b", "Other", List.of("Someone"),
+                180_000L, null, null);
+
+        private SpotifyAudioSourceManager source;
+        private SpotifyMatchResolver resolver;
+        private YtDlpService ytDlp;
+        private GuildMessageChannel channel;
+
+        @BeforeEach
+        void setUpSpotify()
+        {
+            source = new SpotifyAudioSourceManager(mock(SpotifyApiClient.class), 0);
+            resolver = mock(SpotifyMatchResolver.class);
+            SpotifyService spotify = mock(SpotifyService.class);
+            when(spotify.resolver()).thenReturn(resolver);
+            when(bot.getSpotify()).thenReturn(spotify);
+            when(config.isSpotifyAskWhenUnsure()).thenReturn(true);
+            when(config.getWarning()).thenReturn("!");
+            ytDlp = mock(YtDlpService.class);
+            when(bot.getYtDlp()).thenReturn(ytDlp);
+            when(ytDlp.prepareForPlayback(any(), anyLong())).thenAnswer(inv -> inv.getArgument(0));
+            when(ytDlp.wrapLibraryFile(any())).thenAnswer(inv -> inv.getArgument(0));
+            when(jda.getGuildById(GUILD_ID)).thenReturn(guild);
+            channel = mock(GuildMessageChannel.class);
+            when(guild.getChannelById(GuildMessageChannel.class, CHANNEL_ID)).thenReturn(channel);
+            when(channel.sendMessage(anyString())).thenReturn(mock(MessageCreateAction.class));
+            when(bot.getNowplayingHandler()).thenReturn(mock(com.jagrosh.jmusicbot.audio.NowPlayingHandler.class));
+        }
+
+        @AfterEach
+        void tearDownSpotify()
+        {
+            source.shutdown();
+        }
+
+        private RequestMetadata requestMetadata()
+        {
+            return new RequestMetadata(new RequestMetadata.UserInfo(OWNER_ID, "owner", "0000", null),
+                    new RequestMetadata.RequestInfo("spotify link", "https://open.spotify.com/track/x"), CHANNEL_ID);
+        }
+
+        private QueuedTrack queued(SpotifySong s)
+        {
+            return new QueuedTrack(new SpotifyAudioTrack(s, source), requestMetadata());
+        }
+
+        private FakeSourceTrack video(String id)
+        {
+            return FakeSourceTrack.youtube(id, "Song (Official Audio)", "Artist - Topic", 200_000L);
+        }
+
+        /** Something already playing, with the given Spotify songs queued behind it. */
+        private FakeSourceTrack playingWithQueued(QueuedTrack... queued)
+        {
+            FakeSourceTrack current = video("current0000");
+            current.setUserData(requestMetadata());
+            when(audioPlayer.getPlayingTrack()).thenReturn(current);
+            for (QueuedTrack q : queued)
+                audioHandler.addTrack(q);
+            return current;
+        }
+
+        private AudioTrack lastPlayed()
+        {
+            ArgumentCaptor<AudioTrack> played = ArgumentCaptor.forClass(AudioTrack.class);
+            verify(audioPlayer, atLeastOnce()).playTrack(played.capture());
+            return played.getValue();
+        }
+
+        @Test
+        @DisplayName("pasting a playlist behind a playing song searches only the next song, once; a song start adds none")
+        void playlistSearchesOnlyNextSong()
+        {
+            when(resolver.resolve(any())).thenReturn(new CompletableFuture<>());
+            QueuedTrack[] playlist = new QueuedTrack[300];
+            playlist[0] = queued(song);
+            for (int i = 1; i < playlist.length; i++)
+                playlist[i] = queued(other);
+            FakeSourceTrack current = playingWithQueued(playlist);
+            verify(resolver, times(1)).resolve(song);
+
+            audioHandler.onTrackStart(audioPlayer, current);
+
+            verify(resolver, times(1)).resolve(song);
+            verifyNoMoreInteractions(resolver);
+        }
+
+        @Test
+        @DisplayName("a Spotify song added behind a playing song is picked one song ahead, not at its turn")
+        void addBehindPlayingSongPicksAhead()
+        {
+            when(resolver.resolve(song)).thenReturn(new CompletableFuture<>());
+
+            playingWithQueued(queued(song));
+
+            verify(resolver, times(1)).resolve(song);
+        }
+
+        @Test
+        @DisplayName("a next song with no match found is not searched again as more songs are added")
+        void notFoundAheadIsNotSearchedAgainOnEachAdd()
+        {
+            when(resolver.resolve(any())).thenReturn(CompletableFuture.completedFuture(new NotFound()));
+            QueuedTrack[] playlist = new QueuedTrack[300];
+            playlist[0] = queued(song);
+            for (int i = 1; i < playlist.length; i++)
+                playlist[i] = queued(other);
+
+            playingWithQueued(playlist);
+
+            verify(resolver, times(1)).resolve(song);
+            verifyNoMoreInteractions(resolver);
+        }
+
+        @Test
+        @DisplayName("a pick made one song ahead plays as the YouTube clone, carrying the Spotify song, through yt-dlp")
+        void readyPickPlaysYoutubeClone()
+        {
+            FakeSourceTrack yt = video("dQw4w9WgXcQ");
+            when(resolver.resolve(song)).thenReturn(CompletableFuture.completedFuture(new Confident(yt)));
+            FakeSourceTrack current = playingWithQueued(queued(song));
+            audioHandler.onTrackStart(audioPlayer, current);
+
+            audioHandler.onTrackEnd(audioPlayer, current, AudioTrackEndReason.FINISHED);
+
+            AudioTrack played = lastPlayed();
+            assertNotSame(yt, played);
+            assertEquals("dQw4w9WgXcQ", played.getIdentifier());
+            assertEquals("Song", FormatUtil.getTrackTitle(played));
+            assertEquals(SpotifyOrigin.of(song), played.getUserData(RequestMetadata.class).spotify);
+            ArgumentCaptor<AudioTrack> prepared = ArgumentCaptor.forClass(AudioTrack.class);
+            verify(ytDlp, atLeastOnce()).prepareForPlayback(prepared.capture(), eq(GUILD_ID));
+            assertEquals("youtube", prepared.getValue().getSourceManager().getSourceName());
+            assertFalse(prepared.getAllValues().stream().anyMatch(t -> t instanceof SpotifyAudioTrack),
+                    "yt-dlp must never be handed the Spotify placeholder");
+            verify(resolver, times(1)).resolve(song);
+        }
+
+        @Test
+        @DisplayName("not picked yet: the placeholder plays first, then hands off to the YouTube track when it ends")
+        void placeholderThenHandoff()
+        {
+            CompletableFuture<Resolution> search = new CompletableFuture<>();
+            when(resolver.resolve(song)).thenReturn(search);
+            QueuedTrack q = queued(song);
+            SpotifyAudioTrack placeholder = (SpotifyAudioTrack) q.getTrack();
+
+            audioHandler.addTrack(q);
+            verify(audioPlayer).playTrack(placeholder);
+            verify(ytDlp, never()).prepareForPlayback(any(), anyLong());
+            audioHandler.onTrackStart(audioPlayer, placeholder);
+            assertTrue(audioHandler.getPreviousTracks().isEmpty(), "the placeholder isn't history");
+
+            search.complete(new Confident(video("dQw4w9WgXcQ")));
+            // lavaplayer ends the placeholder (FINISHED, no audio) once process() sees the pick
+            audioHandler.onTrackEnd(audioPlayer, placeholder, AudioTrackEndReason.FINISHED);
+
+            AudioTrack played = lastPlayed();
+            assertEquals("dQw4w9WgXcQ", played.getIdentifier());
+            assertEquals("Song", FormatUtil.getTrackTitle(played));
+            verify(ytDlp).prepareForPlayback(played, GUILD_ID);
+            verify(bot, never()).closeAudioConnection(anyLong());
+            audioHandler.onTrackStart(audioPlayer, played);
+            assertEquals(1, audioHandler.getPreviousTracks().size());
+            assertEquals("Song", FormatUtil.getTrackTitle(audioHandler.getPreviousTracks().get(0).getTrack()));
+        }
+
+        @Test
+        @DisplayName("latePickAfterSkipDoesNotPlay: a pick that finishes after the placeholder was skipped never plays")
+        void latePickAfterSkipDoesNotPlay()
+        {
+            CompletableFuture<Resolution> search = new CompletableFuture<>();
+            when(resolver.resolve(song)).thenReturn(search);
+            QueuedTrack q = queued(song);
+            SpotifyAudioTrack placeholder = (SpotifyAudioTrack) q.getTrack();
+            audioHandler.addTrack(q);
+
+            audioHandler.onTrackEnd(audioPlayer, placeholder, AudioTrackEndReason.STOPPED);
+            search.complete(new Confident(video("dQw4w9WgXcQ")));
+
+            verify(audioPlayer, times(1)).playTrack(any());
+            assertTrue(placeholder.completedPick().isEmpty());
+        }
+
+        @Test
+        @DisplayName("a late NotFound after a skip posts nothing")
+        void lateNotFoundAfterSkipSilent()
+        {
+            CompletableFuture<Resolution> search = new CompletableFuture<>();
+            when(resolver.resolve(song)).thenReturn(search);
+            QueuedTrack q = queued(song);
+            audioHandler.addTrack(q);
+
+            audioHandler.onTrackEnd(audioPlayer, q.getTrack(), AudioTrackEndReason.STOPPED);
+            search.complete(new NotFound());
+
+            verify(channel, never()).sendMessage(anyString());
+        }
+
+        @Test
+        @DisplayName("stop cancels a pending pick: nothing plays and nothing is posted afterwards")
+        void stopCancelsPick()
+        {
+            CompletableFuture<Resolution> search = new CompletableFuture<>();
+            when(resolver.resolve(song)).thenReturn(search);
+            QueuedTrack q = queued(song);
+            SpotifyAudioTrack placeholder = (SpotifyAudioTrack) q.getTrack();
+            audioHandler.addTrack(q);
+
+            audioHandler.stopAndClear();
+            search.complete(new NotFound());
+
+            verify(audioPlayer, times(1)).playTrack(any());
+            verify(channel, never()).sendMessage(anyString());
+            assertThrows(FriendlyException.class, () -> placeholder.process(mock(LocalAudioTrackExecutor.class)));
+        }
+
+        @Test
+        @DisplayName("NotFound tells the request channel and fails the placeholder, so the queue moves on")
+        void notFoundPostsAndFails()
+        {
+            when(resolver.resolve(song)).thenReturn(CompletableFuture.completedFuture(new NotFound()));
+            QueuedTrack q = queued(song);
+            SpotifyAudioTrack placeholder = (SpotifyAudioTrack) q.getTrack();
+
+            audioHandler.addTrack(q);
+
+            verify(channel).sendMessage("! Couldn't find Song by Artist on YouTube, skipping.");
+            FriendlyException e = assertThrows(FriendlyException.class,
+                    () -> placeholder.process(mock(LocalAudioTrackExecutor.class)));
+            assertEquals("Couldn't find Song by Artist on YouTube, skipping.", e.getMessage());
+        }
+
+        @Test
+        @DisplayName("repeatReusesPickAndKeepsSpotifyDisplay: repeating a played Spotify song doesn't search again")
+        void repeatReusesPickAndKeepsSpotifyDisplay()
+        {
+            when(settings.getRepeatMode()).thenReturn(RepeatMode.SINGLE);
+            FakeSourceTrack yt = video("dQw4w9WgXcQ");
+            when(resolver.resolve(song)).thenReturn(CompletableFuture.completedFuture(new Confident(yt)));
+            QueuedTrack q = queued(song);
+            SpotifyAudioTrack placeholder = (SpotifyAudioTrack) q.getTrack();
+            audioHandler.addTrack(q);
+            audioHandler.onTrackEnd(audioPlayer, placeholder, AudioTrackEndReason.FINISHED);
+            AudioTrack picked = lastPlayed();
+            when(audioPlayer.getPlayingTrack()).thenReturn(picked);
+
+            audioHandler.onTrackEnd(audioPlayer, picked, AudioTrackEndReason.FINISHED);
+
+            AudioTrack repeated = lastPlayed();
+            assertNotSame(picked, repeated);
+            assertEquals("dQw4w9WgXcQ", repeated.getIdentifier());
+            assertEquals("Song", FormatUtil.getTrackTitle(repeated));
+            verify(resolver, times(1)).resolve(any());
+        }
+
+        @Test
+        @DisplayName("a Spotify song with no request (default playlist) plays, enters history and repeats")
+        void noRequestMetadataPlaysAndRepeats()
+        {
+            when(settings.getRepeatMode()).thenReturn(RepeatMode.SINGLE);
+            FakeSourceTrack yt = video("dQw4w9WgXcQ");
+            when(resolver.resolve(song)).thenReturn(CompletableFuture.completedFuture(new Confident(yt)));
+            SpotifyAudioTrack placeholder = new SpotifyAudioTrack(song, source); // no QueuedTrack, no user data
+
+            audioHandler.playPrepared(placeholder);
+            audioHandler.onTrackEnd(audioPlayer, placeholder, AudioTrackEndReason.FINISHED);
+            AudioTrack picked = lastPlayed();
+            audioHandler.onTrackStart(audioPlayer, picked);
+            audioHandler.onTrackEnd(audioPlayer, picked, AudioTrackEndReason.FINISHED);
+
+            assertEquals(1, audioHandler.getPreviousTracks().size());
+            assertEquals("Song", FormatUtil.getTrackTitle(lastPlayed()));
+            assertNotSame(picked, lastPlayed());
+            verify(channel, never()).sendMessage(anyString());
+        }
+
+        @Test
+        @DisplayName("a placeholder waiting for its pick isn't reported as stuck")
+        void waitingPlaceholderNotStuck()
+        {
+            SpotifyAudioTrack placeholder = new SpotifyAudioTrack(song, source);
+
+            audioHandler.onTrackStuck(audioPlayer, placeholder, 10_000L);
+
+            assertEquals(0, audioHandler.getPerformanceMetrics().getStuckCount());
+            audioHandler.onTrackStuck(audioPlayer, video("dQw4w9WgXcQ"), 10_000L);
+            assertEquals(1, audioHandler.getPerformanceMetrics().getStuckCount());
+        }
+
+        @Test
+        @DisplayName("Spotify off: a Spotify track goes to the player as is, with no search")
+        void spotifyOffUnchanged()
+        {
+            when(bot.getSpotify()).thenReturn(null);
+            QueuedTrack q = queued(song);
+
+            audioHandler.addTrack(q);
+
+            verify(audioPlayer).playTrack(q.getTrack());
+            verifyNoInteractions(resolver);
+        }
+
+        @Test
+        @DisplayName("on a real lavaplayer player: the placeholder hands off to its pick; a stopped placeholder's late pick never starts")
+        void realPlayerHandoff() throws Exception
+        {
+            DefaultAudioPlayerManager players = new DefaultAudioPlayerManager();
+            try
+            {
+                AudioPlayer player = players.createPlayer();
+                var constructor = AudioHandler.class.getDeclaredConstructor(
+                        com.jagrosh.jmusicbot.audio.PlayerManager.class, net.dv8tion.jda.api.entities.Guild.class, AudioPlayer.class);
+                constructor.setAccessible(true);
+                AudioHandler handler = constructor.newInstance(playerManager, guild, player);
+                player.addListener(handler);
+
+                CompletableFuture<Resolution> search = new CompletableFuture<>();
+                when(resolver.resolve(song)).thenReturn(search);
+                QueuedTrack first = queued(song);
+                handler.addTrack(first);
+                assertSame(first.getTrack(), player.getPlayingTrack());
+
+                search.complete(new Confident(video("dQw4w9WgXcQ")));
+                AudioTrack playing = pollUntil(player, t -> t != first.getTrack());
+                assertNotNull(playing);
+                assertEquals("youtube", playing.getSourceManager().getSourceName());
+                assertEquals("Song", FormatUtil.getTrackTitle(playing));
+                player.stopTrack();
+
+                CompletableFuture<Resolution> late = new CompletableFuture<>();
+                when(resolver.resolve(other)).thenReturn(late);
+                QueuedTrack second = queued(other);
+                handler.addTrack(second);
+                assertSame(second.getTrack(), player.getPlayingTrack());
+                player.stopTrack(); // skipped while the pick is still pending
+                late.complete(new Confident(video("lateVideo00")));
+                for (int i = 0; i < 30; i++)
+                {
+                    player.provide();
+                    Thread.sleep(10);
+                }
+
+                assertNull(player.getPlayingTrack(), "a late pick must never start playback");
+
+                // The other order: the pick is ready (the placeholder has ended itself) but the
+                // player hasn't polled its end yet when the stop comes. Only lavaplayer's
+                // track-switch lock decides this one; the stop must win.
+                SpotifySong third = new SpotifySong("2takcwOaAZWiXQijPHIx7B", "Third", List.of("Band"),
+                        190_000L, null, null);
+                FakeSourceTrack thirdVideo = video("thirdVideo0");
+                when(resolver.resolve(third)).thenReturn(CompletableFuture.completedFuture(new Confident(thirdVideo)));
+                QueuedTrack thirdQueued = queued(third);
+                handler.addTrack(thirdQueued);
+                assertSame(thirdQueued.getTrack(), player.getPlayingTrack());
+                SpotifyAudioTrack thirdPlaceholder = (SpotifyAudioTrack) thirdQueued.getTrack();
+                long until = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+                while (thirdPlaceholder.getState() != com.sedmelluq.discord.lavaplayer.track.AudioTrackState.FINISHED
+                        && System.nanoTime() < until)
+                    Thread.sleep(5);
+                assertEquals(com.sedmelluq.discord.lavaplayer.track.AudioTrackState.FINISHED, thirdPlaceholder.getState(),
+                        "the placeholder should have ended itself once its pick was ready");
+                player.stopTrack(); // before any provide() poll reports its end
+                for (int i = 0; i < 30; i++)
+                {
+                    player.provide();
+                    Thread.sleep(10);
+                }
+
+                assertNull(player.getPlayingTrack(), "a pick must not start after its placeholder was stopped");
+            }
+            finally
+            {
+                players.shutdown();
+            }
+        }
+
+        // ---- Task 10: pick-a-match menu, queue changes, and the carried play-now fixes ----
+
+        private com.jagrosh.jmusicbot.audio.spotify.SpotifyMatchPrompt menu()
+        {
+            com.jagrosh.jmusicbot.audio.spotify.SpotifyMatchPrompt prompt =
+                    mock(com.jagrosh.jmusicbot.audio.spotify.SpotifyMatchPrompt.class);
+            when(bot.getSpotify().prompts()).thenReturn(prompt);
+            return prompt;
+        }
+
+        private com.jagrosh.jmusicbot.audio.spotify.SpotifyMatchResolver.Unsure unsure()
+        {
+            return new com.jagrosh.jmusicbot.audio.spotify.SpotifyMatchResolver.Unsure(List.of(
+                    new com.jagrosh.jmusicbot.audio.spotify.SpotifyMatchResolver.Candidate(video("cand0000000"), 0.8, null)));
+        }
+
+        /** Runs the placeholder's process() on its own thread; completes with what it threw (or null). */
+        private CompletableFuture<Throwable> processInBackground(SpotifyAudioTrack placeholder)
+        {
+            LocalAudioTrackExecutor executor = mock(LocalAudioTrackExecutor.class);
+            CompletableFuture<Throwable> done = new CompletableFuture<>();
+            Thread thread = new Thread(() ->
+            {
+                try
+                {
+                    placeholder.process(executor);
+                    done.complete(null);
+                }
+                catch (Throwable t)
+                {
+                    done.complete(t);
+                }
+            }, "placeholder-process");
+            thread.setDaemon(true);
+            thread.start();
+            return done;
+        }
+
+        @Test
+        @DisplayName("menuClosedWhenSongNoLongerNext: removing the next song closes its menu and searches the new next song")
+        void menuClosedWhenSongNoLongerNext()
+        {
+            com.jagrosh.jmusicbot.audio.spotify.SpotifyMatchPrompt prompt = menu();
+            when(prompt.open(anyLong(), anyLong(), anyLong(), any(), any(), any())).thenReturn(new CompletableFuture<>());
+            CompletableFuture<Resolution> songUnsure = CompletableFuture.completedFuture(unsure());
+            when(resolver.resolve(song)).thenReturn(songUnsure);
+            when(resolver.resolve(other)).thenReturn(new CompletableFuture<>());
+            FakeSourceTrack current = playingWithQueued(queued(song), queued(other));
+            audioHandler.onTrackStart(audioPlayer, current);
+            verify(prompt).open(eq(GUILD_ID), eq(CHANNEL_ID), eq(OWNER_ID), eq(song), any(), isNull());
+
+            audioHandler.getQueue().remove(0);
+            audioHandler.onQueueChanged();
+
+            verify(prompt).close(eq(GUILD_ID), any(), eq("This song isn't next any more."));
+            verify(resolver).resolve(other);
+        }
+
+        @Test
+        @DisplayName("play next in front of a song with an open menu closes that menu")
+        void playNextClosesStaleMenu()
+        {
+            com.jagrosh.jmusicbot.audio.spotify.SpotifyMatchPrompt prompt = menu();
+            when(prompt.open(anyLong(), anyLong(), anyLong(), any(), any(), any())).thenReturn(new CompletableFuture<>());
+            CompletableFuture<Resolution> songUnsure = CompletableFuture.completedFuture(unsure());
+            when(resolver.resolve(song)).thenReturn(songUnsure);
+            FakeSourceTrack current = playingWithQueued(queued(song));
+            audioHandler.onTrackStart(audioPlayer, current);
+
+            FakeSourceTrack front = video("frontVideo0");
+            front.setUserData(requestMetadata());
+            audioHandler.addTrackToFront(new QueuedTrack(front, requestMetadata()));
+
+            verify(prompt).close(eq(GUILD_ID), any(), eq("This song isn't next any more."));
+        }
+
+        @Test
+        @DisplayName("a queue change while a Spotify song waits for its pick searches nothing more (one menu per guild)")
+        void queueChangeDuringPlaceholderTurnSearchesNothing()
+        {
+            com.jagrosh.jmusicbot.audio.spotify.SpotifyMatchPrompt prompt = menu();
+            when(prompt.open(anyLong(), anyLong(), anyLong(), any(), any(), any())).thenReturn(new CompletableFuture<>());
+            CompletableFuture<Resolution> songUnsure = CompletableFuture.completedFuture(unsure());
+            when(resolver.resolve(song)).thenReturn(songUnsure);
+            CompletableFuture<Resolution> otherUnsure = CompletableFuture.completedFuture(unsure());
+            when(resolver.resolve(other)).thenReturn(otherUnsure);
+            QueuedTrack q = queued(song);
+            audioHandler.addTrack(q); // asked at its turn: the menu has a deadline
+            when(audioPlayer.getPlayingTrack()).thenReturn(q.getTrack());
+            audioHandler.addTrack(queued(other));
+            audioHandler.addTrack(queued(other));
+
+            audioHandler.getQueue().remove(1);
+            audioHandler.onQueueChanged();
+
+            verify(resolver, never()).resolve(other);
+            verify(prompt, times(1)).open(anyLong(), anyLong(), anyLong(), any(), any(), any());
+            verify(prompt, never()).close(anyLong(), anyString());
+            verify(prompt, never()).close(anyLong(), any(), anyString());
+        }
+
+        @Test
+        @DisplayName("Skip this song on a menu asked one song ahead removes that song from the queue")
+        void skipChosenAheadRemovesFromQueue()
+        {
+            com.jagrosh.jmusicbot.audio.spotify.SpotifyMatchPrompt prompt = menu();
+            CompletableFuture<Optional<AudioTrack>> answer = new CompletableFuture<>();
+            when(prompt.open(anyLong(), anyLong(), anyLong(), any(), any(), any())).thenReturn(answer);
+            CompletableFuture<Resolution> songUnsure = CompletableFuture.completedFuture(unsure());
+            when(resolver.resolve(song)).thenReturn(songUnsure);
+            when(resolver.resolve(other)).thenReturn(new CompletableFuture<>());
+            QueuedTrack skipMe = queued(song);
+            FakeSourceTrack current = playingWithQueued(skipMe, queued(other));
+            audioHandler.onTrackStart(audioPlayer, current);
+
+            answer.complete(Optional.empty());
+
+            assertEquals(1, audioHandler.getQueue().size());
+            assertEquals("Other", audioHandler.getQueue().get(0).getTrack().getInfo().title);
+            verify(resolver).resolve(other); // the new next song is searched
+            verify(audioPlayer, never()).stopTrack();
+        }
+
+        @Test
+        @DisplayName("play now with a Spotify song waiting for its pick: the pick isn't cancelled before the replace is armed")
+        void playNowWithPendingPlaceholder() throws Exception
+        {
+            CompletableFuture<Resolution> search = new CompletableFuture<>();
+            when(resolver.resolve(song)).thenReturn(search);
+            QueuedTrack q = queued(song);
+            SpotifyAudioTrack placeholder = (SpotifyAudioTrack) q.getTrack();
+            audioHandler.addTrack(q);
+            when(audioPlayer.getPlayingTrack()).thenReturn(placeholder);
+            CompletableFuture<Throwable> processing = processInBackground(placeholder);
+
+            Object token = audioHandler.beginQueueReplacement();
+
+            Thread.sleep(150);
+            assertFalse(processing.isDone(),
+                    "cancelling here would fail the placeholder, whose end could pull the old queue before the replace lands");
+
+            FakeSourceTrack replacement = video("replacement");
+            replacement.setUserData(requestMetadata());
+            audioHandler.addTrack(new QueuedTrack(replacement, requestMetadata()));
+            assertTrue(audioHandler.replaceCurrentTrackIfStillPlaying(token, placeholder));
+            assertSame(replacement, lastPlayed());
+            audioHandler.onTrackEnd(audioPlayer, placeholder, AudioTrackEndReason.REPLACED);
+
+            assertNotNull(processing.get(2, TimeUnit.SECONDS), "the replaced placeholder's wait ends");
+            search.complete(new Confident(video("dQw4w9WgXcQ")));
+            assertSame(replacement, lastPlayed());
+            verify(audioPlayer, times(2)).playTrack(any());
+            verify(channel, never()).sendMessage(anyString());
+        }
+
+        @Test
+        @DisplayName("a Spotify song replaced by another Spotify song: the replaced placeholder's wait ends at its REPLACED end")
+        void replacedPlaceholderWaitEnds() throws Exception
+        {
+            CompletableFuture<Resolution> first = new CompletableFuture<>();
+            when(resolver.resolve(song)).thenReturn(first);
+            when(resolver.resolve(other)).thenReturn(new CompletableFuture<>());
+            QueuedTrack q = queued(song);
+            SpotifyAudioTrack placeholder = (SpotifyAudioTrack) q.getTrack();
+            audioHandler.addTrack(q);
+            when(audioPlayer.getPlayingTrack()).thenReturn(placeholder);
+            CompletableFuture<Throwable> processing = processInBackground(placeholder);
+
+            QueuedTrack replacing = queued(other);
+            audioHandler.playNowReplacingCurrent(replacing);
+            audioHandler.onTrackEnd(audioPlayer, placeholder, AudioTrackEndReason.REPLACED);
+
+            assertNotNull(processing.get(2, TimeUnit.SECONDS), "never blocks forever");
+            first.complete(new Confident(video("dQw4w9WgXcQ")));
+            assertSame(replacing.getTrack(), lastPlayed());
+            verify(channel, never()).sendMessage(anyString());
+        }
+
+        private AudioTrack pollUntil(AudioPlayer player, java.util.function.Predicate<AudioTrack> done) throws Exception
+        {
+            long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+            while (System.nanoTime() < deadline)
+            {
+                player.provide();
+                AudioTrack current = player.getPlayingTrack();
+                if (current != null && done.test(current))
+                    return current;
+                Thread.sleep(5);
+            }
+            return null;
         }
     }
 }

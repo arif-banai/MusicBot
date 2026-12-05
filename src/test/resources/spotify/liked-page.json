@@ -1,0 +1,254 @@
+{
+  "data": {
+    "me": {
+      "library": {
+        "tracks": {
+          "__typename": "UserLibraryTrackPage",
+          "items": [
+            {
+              "addedAt": {
+                "isoString": "2017-09-21T22:08:31Z"
+              },
+              "track": {
+                "_uri": "spotify:track:12qZHAeOyTf93YAWvGDTat",
+                "data": {
+                  "__typename": "Track",
+                  "name": "All The Small Things",
+                  "albumOfTrack": {
+                    "uri": "spotify:album:1fF8kYX49s5Ufv4XEY5sjW",
+                    "name": "Enema Of The State",
+                    "coverArt": {
+                      "sources": [
+                        {
+                          "height": 300,
+                          "url": "https://i.scdn.co/image/ab67616d00001e0215a7914ef11f09b4c537f078",
+                          "width": 300
+                        },
+                        {
+                          "height": 64,
+                          "url": "https://i.scdn.co/image/ab67616d0000485115a7914ef11f09b4c537f078",
+                          "width": 64
+                        },
+                        {
+                          "height": 640,
+                          "url": "https://i.scdn.co/image/ab67616d0000b27315a7914ef11f09b4c537f078",
+                          "width": 640
+                        }
+                      ]
+                    },
+                    "artists": {
+                      "items": [
+                        {
+                          "profile": {
+                            "name": "blink-182"
+                          },
+                          "uri": "spotify:artist:6FBDaR13swtiWwGhX1WQsP"
+                        }
+                      ]
+                    }
+                  },
+                  "artists": {
+                    "items": [
+                      {
+                        "profile": {
+                          "name": "blink-182"
+                        },
+                        "uri": "spotify:artist:6FBDaR13swtiWwGhX1WQsP"
+                      }
+                    ]
+                  },
+                  "duration": {
+                    "totalMilliseconds": 168000
+                  },
+                  "discNumber": 1,
+                  "trackNumber": 8,
+                  "playability": {
+                    "playable": true
+                  },
+                  "contentRating": {
+                    "label": "NONE"
+                  },
+                  "associationsV3": {
+                    "audioAssociations": {
+                      "totalCount": 0
+                    },
+                    "videoAssociations": {
+                      "totalCount": 0
+                    }
+                  },
+                  "mediaType": "AUDIO"
+                }
+              }
+            },
+            {
+              "addedAt": {
+                "isoString": "2017-09-21T22:45:02Z"
+              },
+              "track": {
+                "_uri": "spotify:track:00Mb3DuaIH1kjrwOku9CGU",
+                "data": {
+                  "__typename": "Track",
+                  "name": "Sk8er Boi",
+                  "albumOfTrack": {
+                    "uri": "spotify:album:3zXjR3y2dUWklKmmp6lEhy",
+                    "name": "Let Go",
+                    "coverArt": {
+                      "sources": [
+                        {
+                          "height": 300,
+                          "url": "https://i.scdn.co/image/ab67616d00001e02f7ec724fbf97a30869d06240",
+                          "width": 300
+                        },
+                        {
+                          "height": 64,
+                          "url": "https://i.scdn.co/image/ab67616d00004851f7ec724fbf97a30869d06240",
+                          "width": 64
+                        },
+                        {
+                          "height": 640,
+                          "url": "https://i.scdn.co/image/ab67616d0000b273f7ec724fbf97a30869d06240",
+                          "width": 640
+                        }
+                      ]
+                    },
+                    "artists": {
+                      "items": [
+                        {
+                          "profile": {
+                            "name": "Avril Lavigne"
+                          },
+                          "uri": "spotify:artist:0p4nmQO2msCgU4IF37Wi3j"
+                        }
+                      ]
+                    }
+                  },
+                  "artists": {
+                    "items": [
+                      {
+                        "profile": {
+                          "name": "Avril Lavigne"
+                        },
+                        "uri": "spotify:artist:0p4nmQO2msCgU4IF37Wi3j"
+                      }
+                    ]
+                  },
+                  "duration": {
+                    "totalMilliseconds": 204000
+                  },
+                  "discNumber": 1,
+                  "trackNumber": 3,
+                  "playability": {
+                    "playable": true
+                  },
+                  "contentRating": {
+                    "label": "NONE"
+                  },
+                  "associationsV3": {
+                    "audioAssociations": {
+                      "totalCount": 0
+                    },
+                    "videoAssociations": {
+                      "totalCount": 0
+                    }
+                  },
+                  "mediaType": "AUDIO"
+                }
+              }
+            },
+            {
+              "addedAt": {
+                "isoString": "2020-01-01T00:00:00Z"
+              },
+              "track": {
+                "_uri": "spotify:track:0000000000000000000000",
+                "data": {
+                  "__typename": "NotFound"
+                }
+              }
+            },
+            {
+              "addedAt": {
+                "isoString": "2017-09-21T22:21:27Z"
+              },
+              "track": {
+                "_uri": "spotify:track:23oxJmDc1V9uLUSmN2LIvx",
+                "data": {
+                  "__typename": "Track",
+                  "name": "Ocean Avenue",
+                  "albumOfTrack": {
+                    "uri": "spotify:album:24IBCzEJlHBI0ioxlSuSPA",
+                    "name": "Ocean Avenue",
+                    "coverArt": {
+                      "sources": [
+                        {
+                          "height": 300,
+                          "url": "https://i.scdn.co/image/ab67616d00001e02d1fd8f264564d9eef7617a45",
+                          "width": 300
+                        },
+                        {
+                          "height": 64,
+                          "url": "https://i.scdn.co/image/ab67616d00004851d1fd8f264564d9eef7617a45",
+                          "width": 64
+                        },
+                        {
+                          "height": 640,
+                          "url": "https://i.scdn.co/image/ab67616d0000b273d1fd8f264564d9eef7617a45",
+                          "width": 640
+                        }
+                      ]
+                    },
+                    "artists": {
+                      "items": [
+                        {
+                          "profile": {
+                            "name": "Yellowcard"
+                          },
+                          "uri": "spotify:artist:3zxKH0qp3nBCuPZCZT5Vaf"
+                        }
+                      ]
+                    }
+                  },
+                  "artists": {
+                    "items": [
+                      {
+                        "profile": {
+                          "name": "Yellowcard"
+                        },
+                        "uri": "spotify:artist:3zxKH0qp3nBCuPZCZT5Vaf"
+                      }
+                    ]
+                  },
+                  "duration": {
+                    "totalMilliseconds": 198266
+                  },
+                  "discNumber": 1,
+                  "trackNumber": 3,
+                  "playability": {
+                    "playable": true
+                  },
+                  "contentRating": {
+                    "label": "NONE"
+                  },
+                  "associationsV3": {
+                    "audioAssociations": {
+                      "totalCount": 0
+                    },
+                    "videoAssociations": {
+                      "totalCount": 0
+                    }
+                  },
+                  "mediaType": "AUDIO"
+                }
+              }
+            }
+          ],
+          "pagingInfo": {
+            "offset": 0,
+            "limit": 50
+          },
+          "totalCount": 4
+        }
+      }
+    }
+  }
+}

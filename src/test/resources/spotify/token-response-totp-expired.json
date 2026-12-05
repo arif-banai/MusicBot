@@ -1,0 +1,9 @@
+{
+  "clientId": "d8a5ed958d274c2e8ee717e6a4b0971d",
+  "accessToken": "TEST_ACCESS_TOKEN",
+  "accessTokenExpirationTimestampMs": 1796265983564,
+  "isAnonymous": true,
+  "_notes": "(trimmed)",
+  "totpVerExpired": "error",
+  "totpValidUntil": "2025-10-18T09:00:00.000Z"
+}

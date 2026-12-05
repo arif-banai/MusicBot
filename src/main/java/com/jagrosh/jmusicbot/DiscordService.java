@@ -13,6 +13,8 @@ import com.jagrosh.jmusicbot.listener.PlaybackControlsListener;
 import com.jagrosh.jmusicbot.listener.QueueInteractionListener;
 import com.jagrosh.jmusicbot.listener.StartupLifecycleListener;
 import com.jagrosh.jmusicbot.listener.SettingsInteractionListener;
+import com.jagrosh.jmusicbot.listener.SpotifyLoginListener;
+import com.jagrosh.jmusicbot.listener.SpotifyPromptListener;
 import com.jagrosh.jmusicbot.listener.VoiceStateListener;
 import com.jagrosh.jmusicbot.listener.YtDlpPromptListener;
 import com.jagrosh.jmusicbot.utils.OtherUtil;
@@ -51,6 +53,7 @@ public class DiscordService {
     );
 
     public static JDA createJDA(BotConfig config, Bot bot, EventWaiter waiter, CommandClient client, UserInteraction userInteraction) throws Exception {
+        SpotifyLoginListener spotifyLogin = new SpotifyLoginListener(bot);
         JDABuilder jdaBuilder = JDABuilder.create(config.getToken(), Arrays.asList(JMusicBot.INTENTS))
                 .enableCache(CacheFlag.MEMBER_OVERRIDES, CacheFlag.VOICE_STATE)
                 .disableCache(DISABLED_CACHE)
@@ -59,7 +62,7 @@ public class DiscordService {
                         ? OnlineStatus.INVISIBLE
                         : OnlineStatus.DO_NOT_DISTURB)
                 .addEventListeners(client, waiter,
-                        new StartupLifecycleListener(bot),
+                        new StartupLifecycleListener(bot, spotifyLogin),
                         new NowPlayingCleanupListener(bot),
                         new PlaybackControlsListener(bot),
                         new QueueInteractionListener(bot),
@@ -68,7 +71,9 @@ public class DiscordService {
                         new SettingsInteractionListener(bot),
                         new LibraryInteractionListener(bot),
                         new VoiceStateListener(bot),
-                        new YtDlpPromptListener(bot))
+                        new YtDlpPromptListener(bot),
+                        new SpotifyPromptListener(bot),
+                        spotifyLogin)
                 .setBulkDeleteSplittingEnabled(true)
                 .setAudioModuleConfig(
                         new AudioModuleConfig()

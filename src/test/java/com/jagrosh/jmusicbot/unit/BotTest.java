@@ -151,6 +151,25 @@ public class BotTest
         }
 
         @Test
+        @DisplayName("getSpotify() is null when Spotify is off")
+        void getSpotify_nullWhenDisabled()
+        {
+            assertNull(bot.getSpotify());
+        }
+
+        @Test
+        @DisplayName("getSpotify() returns a service when Spotify is on")
+        void getSpotify_presentWhenEnabled()
+        {
+            when(config.isSpotifyEnabled()).thenReturn(true);
+            when(config.getSpotifyMaxTracks()).thenReturn(1000);
+
+            Bot enabled = new Bot(waiter, config, settingsManager, userInteraction);
+
+            assertNotNull(enabled.getSpotify());
+        }
+
+        @Test
         @DisplayName("getSettingsManager() returns SettingsManager")
         void getSettingsManager_returnsSettingsManager()
         {

@@ -15,13 +15,16 @@
  */
 package com.jagrosh.jmusicbot.utils;
 
+import com.jagrosh.jmusicbot.audio.RequestMetadata;
 import com.jagrosh.jmusicbot.audio.RequestMetadata.UserInfo;
+import com.jagrosh.jmusicbot.audio.spotify.SpotifyOrigin;
 import com.sedmelluq.discord.lavaplayer.source.local.LocalAudioTrack;
 import com.sedmelluq.discord.lavaplayer.track.AudioTrack;
 import net.dv8tion.jda.api.entities.Role;
 import net.dv8tion.jda.api.entities.User;
 import net.dv8tion.jda.api.entities.channel.concrete.TextChannel;
 import net.dv8tion.jda.api.entities.channel.concrete.VoiceChannel;
+import org.jetbrains.annotations.Nullable;
 
 import java.util.List;
 
@@ -122,8 +125,13 @@ public class FormatUtil {
                 .trim();
     }
 
+    /**
+     * The title to show for a track: the Spotify song's title for a YouTube video picked for a
+     * Spotify song, the file name for an untitled local file, otherwise the track's own title.
+     */
     public static String getTrackTitle(AudioTrack track) {
-        String title = track.getInfo().title;
+        SpotifyOrigin origin = spotifyOrigin(track);
+        String title = origin != null ? origin.title() : track.getInfo().title;
         if (track instanceof LocalAudioTrack && (title == null || title.equals("Unknown title"))) {
             String identifier = track.getIdentifier();
             int lastSeparator = Math.max(identifier.lastIndexOf('/'), identifier.lastIndexOf('\\'));
@@ -136,6 +144,46 @@ public class FormatUtil {
         }
 
         return title;
+    }
+
+    /**
+     * The link to show for a track: the Spotify song's link for a YouTube video picked for a
+     * Spotify song, otherwise the track's own URI.
+     */
+    public static String getTrackUrl(AudioTrack track) {
+        SpotifyOrigin origin = spotifyOrigin(track);
+        return origin != null ? origin.url() : track.getInfo().uri;
+    }
+
+    /**
+     * The artist to show for a track: the Spotify song's artists for a YouTube video picked for a
+     * Spotify song, otherwise the track's own author.
+     */
+    public static String getTrackAuthor(AudioTrack track) {
+        SpotifyOrigin origin = spotifyOrigin(track);
+        return origin != null ? origin.artists() : track.getInfo().author;
+    }
+
+    /**
+     * For a YouTube video picked for a Spotify song, the small now-playing line naming the video
+     * actually playing; {@code null} for every other track.
+     */
+    public static @Nullable String getPlayingFromLine(AudioTrack track) {
+        if (spotifyOrigin(track) == null) {
+            return null;
+        }
+        return "playing from YouTube: " + track.getInfo().title;
+    }
+
+    /**
+     * The Spotify song a track plays for, or {@code null} if it isn't a pick for one.
+     */
+    public static @Nullable SpotifyOrigin spotifyOrigin(AudioTrack track) {
+        if (track == null) {
+            return null;
+        }
+        RequestMetadata rm = track.getUserData(RequestMetadata.class);
+        return rm == null ? null : rm.spotify;
     }
 
     /**
@@ -152,11 +200,11 @@ public class FormatUtil {
             return "`[?:??]` **Could not load**";
         }
         String entry = "`[" + TimeUtil.formatTime(track.getDuration()) + "]` ";
-        var trackInfo = track.getInfo();
         String title = getTrackTitle(track);
         String safeTitle = filter(title == null ? "" : title);
-        return entry + (trackInfo.uri != null && trackInfo.uri.startsWith("http")
-                ? "[**" + safeTitle + "**](" + trackInfo.uri + ")"
+        String url = getTrackUrl(track);
+        return entry + (url != null && url.startsWith("http")
+                ? "[**" + safeTitle + "**](" + url + ")"
                 : "**" + safeTitle + "**");
     }
 }

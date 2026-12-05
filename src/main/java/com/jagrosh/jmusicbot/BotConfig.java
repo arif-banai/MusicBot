@@ -68,9 +68,11 @@ public class BotConfig {
             successEmoji, warningEmoji, errorEmoji, loadingEmoji, searchingEmoji,
             evalEngine, guiTheme;
     private boolean stayInChannel, songInGame, npImages, npMinimalMessage, npShowButtons, showNpProgressBar, updatealerts, useEval, dbots, useYouTubeOauth, useBilibiliBrowserCookie, guiEnabled;
+    private boolean spotifyEnabled, spotifyLogin, spotifyAskWhenUnsure, spotifyAutoUpdate;
     private long owner, maxSeconds, aloneTimeUntilStop;
     private long clearChannelAgeDays;
     private int maxYTPlaylistPages, maxHistorySize, guiFontSize, nasBufferMs, frameBufferMs, proxyPort, clearChannelDeleteLimit;
+    private int spotifyMaxTracks;
     private String proxyHost;
     private boolean proxyLavaplayer, proxyJda, proxyGithub;
     private double skipratio;
@@ -327,6 +329,11 @@ public class BotConfig {
         maxHistorySize = MAX_HISTORY_SIZE.getInt(config);
         useYouTubeOauth = USE_YOUTUBE_OAUTH.getBoolean(config);
         useBilibiliBrowserCookie = BILIBILI_BROWSER_COOKIE.getBoolean(config);
+        spotifyEnabled = SPOTIFY_ENABLED.getBoolean(config);
+        spotifyLogin = SPOTIFY_LOGIN.getBoolean(config);
+        spotifyMaxTracks = SPOTIFY_MAX_TRACKS.getInt(config);
+        spotifyAskWhenUnsure = SPOTIFY_ASK_WHEN_UNSURE.getBoolean(config);
+        spotifyAutoUpdate = SPOTIFY_AUTO_UPDATE.getBoolean(config);
         aloneTimeUntilStop = ALONE_TIME_UNTIL_STOP.getLong(config);
         playlistsFolder = PLAYLISTS_FOLDER.getString(config);
         aliases = ALIASES.getConfig(config);
@@ -586,6 +593,26 @@ public class BotConfig {
 
     public boolean useBilibiliBrowserCookie() {
         return useBilibiliBrowserCookie;
+    }
+
+    public boolean isSpotifyEnabled() {
+        return spotifyEnabled;
+    }
+
+    public boolean isSpotifyLoginEnabled() {
+        return spotifyLogin;
+    }
+
+    public int getSpotifyMaxTracks() {
+        return spotifyMaxTracks;
+    }
+
+    public boolean isSpotifyAskWhenUnsure() {
+        return spotifyAskWhenUnsure;
+    }
+
+    public boolean isSpotifyAutoUpdate() {
+        return spotifyAutoUpdate;
     }
 
     public String getMaxTime() {
