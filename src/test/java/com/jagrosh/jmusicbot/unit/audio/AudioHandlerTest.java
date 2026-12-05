@@ -1635,8 +1635,8 @@ public class AudioHandlerTest extends TestBase {
         }
 
         @Test
-        @DisplayName("pasting a playlist searches nothing; a song start searches only the next song")
-        void playlistSearchesNothingUntilNext()
+        @DisplayName("pasting a playlist behind a playing song searches only the next song, once; a song start adds none")
+        void playlistSearchesOnlyNextSong()
         {
             when(resolver.resolve(any())).thenReturn(new CompletableFuture<>());
             QueuedTrack[] playlist = new QueuedTrack[300];
@@ -1644,9 +1644,36 @@ public class AudioHandlerTest extends TestBase {
             for (int i = 1; i < playlist.length; i++)
                 playlist[i] = queued(other);
             FakeSourceTrack current = playingWithQueued(playlist);
-            verifyNoInteractions(resolver);
+            verify(resolver, times(1)).resolve(song);
 
             audioHandler.onTrackStart(audioPlayer, current);
+
+            verify(resolver, times(1)).resolve(song);
+            verifyNoMoreInteractions(resolver);
+        }
+
+        @Test
+        @DisplayName("a Spotify song added behind a playing song is picked one song ahead, not at its turn")
+        void addBehindPlayingSongPicksAhead()
+        {
+            when(resolver.resolve(song)).thenReturn(new CompletableFuture<>());
+
+            playingWithQueued(queued(song));
+
+            verify(resolver, times(1)).resolve(song);
+        }
+
+        @Test
+        @DisplayName("a next song with no match found is not searched again as more songs are added")
+        void notFoundAheadIsNotSearchedAgainOnEachAdd()
+        {
+            when(resolver.resolve(any())).thenReturn(CompletableFuture.completedFuture(new NotFound()));
+            QueuedTrack[] playlist = new QueuedTrack[300];
+            playlist[0] = queued(song);
+            for (int i = 1; i < playlist.length; i++)
+                playlist[i] = queued(other);
+
+            playingWithQueued(playlist);
 
             verify(resolver, times(1)).resolve(song);
             verifyNoMoreInteractions(resolver);

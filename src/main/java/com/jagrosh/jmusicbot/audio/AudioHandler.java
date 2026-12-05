@@ -210,7 +210,9 @@ public class AudioHandler extends AudioEventAdapter implements AudioSendHandler
         }
 
         LOGGER.debug("Added track to queue: {}", qtrack.getTrack().getInfo().title);
-        return queue.add(qtrack);
+        int position = queue.add(qtrack);
+        onQueueChanged(); // the added song may now be next: pick it one song ahead
+        return position;
     }
 
     /**
@@ -534,11 +536,11 @@ public class AudioHandler extends AudioEventAdapter implements AudioSendHandler
     }
 
     /**
-     * Call after queued songs were removed or reordered without a song starting (remove, move,
-     * shuffle, play next): Spotify drops the pick, and closes the menu, of a song that is no longer
-     * next, and picks the new next song one song ahead. Does nothing while a Spotify song waits
-     * for its own pick (its pick's start does this, as {@code onTrackStart} does), so a second
-     * pick-a-match menu is never opened beside that song's menu.
+     * Call after queued songs were added, removed or reordered without a song starting (add,
+     * remove, move, shuffle, play next): Spotify drops the pick, and closes the menu, of a song
+     * that is no longer next, and picks the new next song one song ahead. Does nothing while a
+     * Spotify song waits for its own pick (its pick's start does this, as {@code onTrackStart}
+     * does), so a second pick-a-match menu is never opened beside that song's menu.
      */
     public void onQueueChanged()
     {
