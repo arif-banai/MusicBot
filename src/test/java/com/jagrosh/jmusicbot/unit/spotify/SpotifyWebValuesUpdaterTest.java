@@ -33,6 +33,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.mockito.MockedConstruction;
 import org.slf4j.LoggerFactory;
 
 import java.io.IOException;
@@ -48,6 +49,9 @@ import java.util.concurrent.atomic.AtomicLong;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.mockConstruction;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 /**
@@ -394,6 +398,37 @@ class SpotifyWebValuesUpdaterTest
     }
 
     @Test
+    @DisplayName("SpotifyService does not use a configured proxy for auto-update when proxyGithub is off")
+    void autoUpdateIgnoresProxyWhenGithubProxyOff() throws Exception
+    {
+        BotConfig config = mock(BotConfig.class);
+        when(config.getSpotifyMaxTracks()).thenReturn(1000);
+        when(config.isSpotifyLoginEnabled()).thenReturn(false);
+        when(config.isSpotifyEnabled()).thenReturn(true);
+        when(config.isSpotifyAutoUpdate()).thenReturn(true);
+        when(config.proxyGithub()).thenReturn(false);
+        // A proxy IS configured, just not for GitHub; using it anyway would route the fetch to a
+        // port nothing listens on, so the fetch would fail (or hang) instead of reaching `server`.
+        when(config.hasProxy()).thenReturn(true);
+        when(config.getProxyHost()).thenReturn("127.0.0.1");
+        when(config.getProxyPort()).thenReturn(1);
+
+        server.enqueue(new MockResponse().setResponseCode(200).setBody(values(2)));
+
+        SpotifyService service = createService(config, tempDir, sourceUri());
+        try
+        {
+            assertNotNull(server.takeRequest(5, TimeUnit.SECONDS),
+                    "should fetch the real source directly, not through the unreachable proxy");
+            awaitVersion(service.values(), 2);
+        }
+        finally
+        {
+            service.shutdown();
+        }
+    }
+
+    @Test
     @DisplayName("SpotifyService starts the updater and fetches from its configured source when autoUpdate is on")
     void autoUpdateFetchesWhenEnabled() throws Exception
     {
@@ -479,8 +514,8 @@ class SpotifyWebValuesUpdaterTest
     }
 
     @Test
-    @DisplayName("shutdown clears the refresh hook, so a late stale-values signal is a safe no-op")
-    void shutdownClearsRefreshHook() throws Exception
+    @DisplayName("after shutdown, a late requestRefresh() stays safe (no-op, no throw) end to end")
+    void shutdownLeavesLateSignalSafe() throws Exception
     {
         BotConfig config = mock(BotConfig.class);
         when(config.getSpotifyMaxTracks()).thenReturn(1000);
@@ -499,6 +534,33 @@ class SpotifyWebValuesUpdaterTest
 
         assertDoesNotThrow(() -> service.values().requestRefresh(), "a late signal must not throw after shutdown");
         assertNull(server.takeRequest(300, TimeUnit.MILLISECONDS), "a late signal must not fetch after shutdown");
+    }
+
+    @Test
+    @DisplayName("shutdown calls the updater's stop(), specifically")
+    void shutdownCallsUpdaterStop() throws Exception
+    {
+        // The end-to-end test above can't actually tell stop() apart from the rate-limit cooldown
+        // alone (the startup fetch just stamped it, on the real clock, a moment earlier) - so
+        // intercept construction and verify the call directly.
+        BotConfig config = mock(BotConfig.class);
+        when(config.getSpotifyMaxTracks()).thenReturn(1000);
+        when(config.isSpotifyLoginEnabled()).thenReturn(false);
+        when(config.isSpotifyEnabled()).thenReturn(true);
+        when(config.isSpotifyAutoUpdate()).thenReturn(true);
+        when(config.proxyGithub()).thenReturn(false);
+
+        try(MockedConstruction<SpotifyWebValuesUpdater> mocked = mockConstruction(SpotifyWebValuesUpdater.class))
+        {
+            SpotifyService service = createService(config, tempDir, sourceUri());
+            assertEquals(1, mocked.constructed().size(), "exactly one updater should be constructed");
+            SpotifyWebValuesUpdater updater = mocked.constructed().get(0);
+            verify(updater, never()).stop();
+
+            service.shutdown();
+
+            verify(updater).stop();
+        }
     }
 
     private SpotifyService createService(BotConfig config, Path dir, URI valuesSource) throws Exception
