@@ -45,8 +45,9 @@ import java.util.regex.Pattern;
  * be read as a JSON object is first copied aside to {@code spotify-matches.json.bad} (or a
  * time-stamped {@code .bad-...} name when that exists already, so no earlier copy is overwritten),
  * then ignored with one warning; the next save replaces it. If no copy can be made, the file is
- * left alone and picks are kept only in memory. Entries whose ids don't look right are dropped. Saves are serialised and written to a temporary file
- * that then replaces the real one, so a crash mid-write never leaves half a file.
+ * left alone and picks are kept only in memory. Entries whose ids don't look right are dropped.
+ * Saves are serialised and written to a temporary file that then replaces the real one, so a
+ * crash mid-write never leaves half a file.
  *
  * @author Arif Banai (arif-banai)
  */
