@@ -40,6 +40,10 @@ import java.util.concurrent.ScheduledExecutorService;
  * <p>When {@code playback.spotify.autoUpdate} is on, {@link #create} also starts the values
  * auto-updater, on a single named daemon thread this service owns; {@link #shutdown()} stops it.
  *
+ * <p>With Spotify on, {@link #create} also raises Apache HttpClient's rejected-cookie logger to
+ * SEVERE: it logs a {@code Set-Cookie} it rejects at WARN with part of the value, and a token
+ * response could carry a refreshed {@code sp_dc}.
+ *
  * @author Arif Banai (arif-banai)
  */
 public class SpotifyService
@@ -52,6 +56,21 @@ public class SpotifyService
     /** Where {@code autoUpdate} fetches the repo's copy of the web values from. */
     static final URI VALUES_UPDATE_SOURCE = URI.create(
             "https://raw.githubusercontent.com/arif-banai/MusicBot/master/src/main/resources/spotify/web-values.json");
+
+    /**
+     * Apache HttpClient's (through commons-logging to {@code java.util.logging}) logger for a
+     * rejected or malformed {@code Set-Cookie}, which it prints with up to 100 characters of the
+     * cookie's value.
+     */
+    static final String APACHE_COOKIE_LOGGER = "org.apache.http.client.protocol.ResponseProcessCookies";
+
+    /**
+     * Holds {@link #APACHE_COOKIE_LOGGER} once its level is set: {@code java.util.logging} keeps
+     * loggers only weakly, so an unreferenced one could be collected and come back at the
+     * default level.
+     */
+    @Nullable
+    private static volatile java.util.logging.Logger quietApacheCookieLog;
 
     private final SpotifyWebValuesProvider values;
     private final SpotifyLogin login;
@@ -136,6 +155,9 @@ public class SpotifyService
     public static SpotifyService create(BotConfig config, Path valuesOverrideFile, Path cookieFile, Path matchesFile,
                                          AudioPlayerManager players, @Nullable Bot bot, URI valuesSource)
     {
+        if(config.isSpotifyEnabled())
+            quietApacheCookieWarnings();
+
         SpotifyWebValuesProvider values = SpotifyWebValuesProvider.load(valuesOverrideFile);
         SpotifyLogin login = config.isSpotifyLoginEnabled()
                 ? new SpotifyLogin(cookieFile, values)
@@ -149,6 +171,16 @@ public class SpotifyService
             service.startAutoUpdate(config, valuesSource);
 
         return service;
+    }
+
+    /**
+     * Keeps Apache HttpClient from printing a cookie it rejects (see {@link #APACHE_COOKIE_LOGGER}).
+     */
+    private static void quietApacheCookieWarnings()
+    {
+        java.util.logging.Logger logger = java.util.logging.Logger.getLogger(APACHE_COOKIE_LOGGER);
+        logger.setLevel(java.util.logging.Level.SEVERE);
+        quietApacheCookieLog = logger;
     }
 
     /**

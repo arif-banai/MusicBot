@@ -26,6 +26,7 @@ import com.jagrosh.jmusicbot.audio.spotify.SpotifyService;
 import com.jagrosh.jmusicbot.audio.spotify.SpotifyWebValues;
 import com.jagrosh.jmusicbot.audio.spotify.SpotifyWebValuesProvider;
 import com.sedmelluq.discord.lavaplayer.player.AudioPlayerManager;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -47,6 +48,10 @@ import static org.mockito.Mockito.*;
 @DisplayName("SpotifyService Tests")
 class SpotifyServiceTest
 {
+    /** Apache HttpClient's logger for a rejected Set-Cookie, which can print part of its value. */
+    private static final java.util.logging.Logger APACHE_COOKIE_LOG =
+            java.util.logging.Logger.getLogger("org.apache.http.client.protocol.ResponseProcessCookies");
+
     private Bot bot;
     private BotConfig config;
 
@@ -58,6 +63,12 @@ class SpotifyServiceTest
         when(bot.getConfig()).thenReturn(config);
         when(config.getSpotifyMaxTracks()).thenReturn(1000);
         when(bot.getPlayerManager()).thenReturn(mock(PlayerManager.class));
+    }
+
+    @AfterEach
+    void resetApacheCookieLog()
+    {
+        APACHE_COOKIE_LOG.setLevel(null);
     }
 
     private SpotifyService create(Path dir, Path cookie)
@@ -176,5 +187,28 @@ class SpotifyServiceTest
                 mock(SpotifyMatchStore.class), resolver).shutdown();
 
         verify(resolver).shutdown();
+    }
+
+    @Test
+    @DisplayName("with Spotify on, Apache's rejected-cookie warnings are silenced, so a refreshed cookie is never printed")
+    void enabledSilencesApacheCookieWarnings(@TempDir Path dir)
+    {
+        when(config.isSpotifyEnabled()).thenReturn(true);
+
+        create(dir, dir.resolve("spotifycookie.txt"));
+
+        assertEquals(java.util.logging.Level.SEVERE, APACHE_COOKIE_LOG.getLevel());
+        assertFalse(APACHE_COOKIE_LOG.isLoggable(java.util.logging.Level.WARNING));
+    }
+
+    @Test
+    @DisplayName("with Spotify off, Apache's logging is left alone")
+    void disabledLeavesApacheLoggingAlone(@TempDir Path dir)
+    {
+        when(config.isSpotifyEnabled()).thenReturn(false);
+
+        create(dir, dir.resolve("spotifycookie.txt"));
+
+        assertNull(APACHE_COOKIE_LOG.getLevel());
     }
 }
