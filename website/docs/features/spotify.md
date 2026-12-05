@@ -9,6 +9,10 @@ plays each song from YouTube: the actual recording, not a music video, live vers
 whenever YouTube has it. Spotify podcasts, shows and artist pages aren't supported yet; pasting one gets
 "Spotify podcasts and artist pages aren't supported yet. Paste a track, album or playlist."
 
+<figure class="oa-media" markdown>
+![Pasting a Spotify playlist link into /play: the bot finds the playlist with 303 entries, adds them to the queue and starts playing the first song from YouTube](../assets/media/spotify-playlist.webp){ width="540" }
+</figure>
+
 ## Turning it on
 
 Spotify links are off by default. Turn them on in `config.txt`:
@@ -77,6 +81,10 @@ requested from: "Not sure which YouTube video is **Song** by Artist. Pick one:",
 candidate's title, channel and length, tagged when its version differs from Spotify's ("live", "sped up", and so
 on), plus **Skip this song** as the last option.
 
+<figure class="oa-media" markdown>
+![The bot asks which YouTube video is the right one for a Spotify song; the menu lists each candidate's title with its length and channel underneath, one is picked, and the bot plays it for that song](../assets/media/spotify-pick-menu.webp){ width="830" }
+</figure>
+
 - **Who can pick:** the person who queued the song, or a [DJ](dj-role.md). Anyone else gets "Only the person who
   queued this song, or a DJ, can pick."
 - **Timing:** the menu is posted while the song before it is still playing, so it's usually already answered by
@@ -102,6 +110,19 @@ playlists and Liked Songs for everyone using the bot. Use a spare Spotify accoun
 3. In Discord, press **Log in to Spotify** on the button in the bot's DM. If you're the owner, you can also run
    `/spotify login` yourself; it's hidden from regular members by Discord's default command permissions, and the
    bot checks you're the owner again when you submit. Paste the value into the box and submit it.
+
+<figure class="oa-media" markdown>
+![The browser's developer tools on the Application tab, with Cookies for https://open.spotify.com selected and the sp_dc row highlighted; its value, an example and not a real cookie, is shown in the Cookie Value box below](../assets/media/spotify-cookie.webp){ width="830" }
+</figure>
+
+<figure class="oa-media" markdown>
+![The bot's DM to its owner: Spotify login is on but the bot isn't logged in, the three steps, and a Log in to Spotify button](../assets/media/spotify-login-dm.webp){ width="640" }
+</figure>
+
+<figure class="oa-media" markdown>
+![The Log in to Spotify form in Discord, with one box labelled sp_dc cookie and a Submit button](../assets/media/spotify-login-form.webp){ width="500" }
+</figure>
+
 
 The bot tries the cookie with Spotify before saving anything. On success you get "Logged in. Private Spotify
 playlists and Liked Songs now work."; on failure you get the reason, and nothing is saved. The cookie is kept in

@@ -167,9 +167,7 @@ def test_feature_and_help_pages_written(site_dir, slug):
 
 
 # The desktop app page has no media until its deferred screenshot exists (phase 4 plan, Task 1).
-# The Spotify page has no media yet either: it needs a screenshot of finding the sp_dc cookie
-# (design spec section 7), not yet captured.
-NO_MEDIA_YET = {"features/gui", "features/spotify"}
+NO_MEDIA_YET = {"features/gui"}
 
 
 @pytest.mark.parametrize("slug", [f for f in FEATURES if f not in NO_MEDIA_YET])
