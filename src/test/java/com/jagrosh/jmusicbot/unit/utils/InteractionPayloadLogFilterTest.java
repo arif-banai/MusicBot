@@ -141,6 +141,18 @@ class InteractionPayloadLogFilterTest
     }
 
     @Test
+    @DisplayName("unparsable INTERACTION_CREATE text with whitespace around the colon is dropped")
+    void dropsSpacedRawInteractionText()
+    {
+        InteractionPayloadLogFilter.install(context);
+
+        context.getLogger(WEBSOCKET_LOGGER).error("Failed to parse json: {}",
+                "{\"t\" :\n\t\"INTERACTION_CREATE\", \"d\": {\"value\": \"" + COOKIE + "\"");
+
+        assertFalse(everythingLogged().contains(COOKIE), everythingLogged());
+    }
+
+    @Test
     @DisplayName("other events, other loggers and unrelated JDA warnings still log")
     void keepsEverythingElse()
     {

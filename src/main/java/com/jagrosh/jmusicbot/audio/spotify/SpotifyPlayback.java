@@ -48,9 +48,10 @@ import java.util.function.LongSupplier;
  * Picks the YouTube video for each queued Spotify song in one guild (spec section 3).
  *
  * <ul>
- *   <li><b>One song ahead</b> ({@link #prefetch}): when a song starts, the next queued song is
- *       searched in the background. Only that one song is searched, so pasting a playlist searches
- *       nothing, and a search for a song that stops being next is dropped (its menu closed).</li>
+ *   <li><b>One song ahead</b> ({@link #prefetch}): when a song starts or the queue changes, the
+ *       next queued song is searched in the background. Only that one song is searched, so pasting
+ *       a playlist searches at most its first song, and a search for a song that stops being next
+ *       is dropped (its menu closed).</li>
  *   <li><b>At its turn</b> ({@link #readyPick}, {@link #pickNow}): a song picked earlier in this run
  *       (ahead of time, by a person, or for an earlier play) is reused without searching. Otherwise
  *       the search runs now, bounded by {@link #SEARCH_TIMEOUT}.</li>

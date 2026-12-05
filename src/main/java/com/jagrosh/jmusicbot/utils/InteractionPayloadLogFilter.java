@@ -55,7 +55,7 @@ public final class InteractionPayloadLogFilter extends TurboFilter
     private static final String JDA_LOGGERS = "net.dv8tion.jda.";
     private static final String INTERACTION_CREATE = "INTERACTION_CREATE";
     /** A raw gateway payload's {@code "t":"INTERACTION_CREATE"}, in text JDA could not parse. */
-    private static final Pattern RAW_INTERACTION_TYPE = Pattern.compile("\"t\"\s*:\s*\"INTERACTION_CREATE\"");
+    private static final Pattern RAW_INTERACTION_TYPE = Pattern.compile("\"t\"\\s*:\\s*\"INTERACTION_CREATE\"");
 
     /**
      * Adds the filter to {@code context}, once.

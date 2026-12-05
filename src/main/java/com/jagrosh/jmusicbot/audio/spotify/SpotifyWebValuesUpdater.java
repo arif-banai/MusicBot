@@ -41,8 +41,9 @@ import java.util.function.LongSupplier;
  *
  * <p>The fetched document is validated the same strict way as the bundled and override copies
  * ({@link SpotifyWebValues#parse(String)}), and a body over 512 KB is rejected; an
- * invalid, oversized or unreachable response leaves the previous values in place. {@link SpotifyWebValuesProvider#offer(SpotifyWebValues)} only takes
- * a higher {@code version}, so a fetch can never roll the bot back.
+ * invalid, oversized or unreachable response leaves the previous values in place.
+ * {@link SpotifyWebValuesProvider#offer(SpotifyWebValues)} only takes a higher {@code version},
+ * so a fetch can never roll the bot back.
  *
  * <p>{@link #start(ScheduledExecutorService)} also registers {@link #refreshSoon()} as the
  * provider's refresh hook, so {@link SpotifyWebValuesProvider#requestRefresh()} (called by the
