@@ -34,7 +34,8 @@ adds the new settings for you (off by default, backing up your old file first) t
 
 In a container, set the environment variable instead of editing the file:
 `CONFIG_FORCE_playback_spotify_enabled=true`. See
-[Environment variables](../reference/config.md#environment-variables).
+[Environment variables](../reference/config.md#environment-variables). The
+[Unraid template](../setup/unraid.md#spotify) turns them on for you.
 
 With it on:
 
