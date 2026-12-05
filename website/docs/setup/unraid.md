@@ -91,4 +91,15 @@ The image starts Java with ZGC and AlwaysPreTouch for smooth audio. To set a mem
 **Show more settings** on the template and fill in **Java options**, for example
 `-Xms256m -Xmx512m -XX:+UseZGC -XX:+AlwaysPreTouch`. See [Performance tuning](../reference/performance.md).
 
+## Spotify
+
+!!! note "Needs version 0.11.0 or newer"
+    Spotify links need version 0.11.0 or newer of the image.
+
+Click **Show more settings** on the template to turn on **Spotify enabled** and, if you want private playlists
+and Liked Songs, **Spotify login**. See [Spotify links](../features/spotify.md) for what they do.
+
+With **Spotify login** on, create `spotifycookie.txt` yourself in the appdata folder, next to `config.txt`,
+containing only the `sp_dc` cookie. See [Logging in](../features/spotify.md#logging-in).
+
 Next: [Invite the bot](invite.md).
