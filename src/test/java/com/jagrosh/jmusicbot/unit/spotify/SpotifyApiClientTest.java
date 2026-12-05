@@ -473,6 +473,26 @@ class SpotifyApiClientTest
         assertTrue(warnings.get(0).contains("getTrack"), warnings.get(0));
     }
 
+    // ---- network errors ----
+
+    @Test
+    @DisplayName("an unreachable Spotify is NETWORK, naming the error's class rather than its text")
+    void unreachableNamesExceptionClassOnly() throws Exception
+    {
+        server.shutdown();
+
+        SpotifyException e;
+        try(HttpInterface http = httpManager.getInterface())
+        {
+            e = assertThrows(SpotifyException.class, () -> client().track(http, "4cOdK2wGLETKBW3PvgPWqT"));
+        }
+
+        assertEquals(Kind.NETWORK, e.kind());
+        assertTrue(e.getMessage().startsWith("Could not reach Spotify for the embed page ("), e.getMessage());
+        assertTrue(e.getMessage().endsWith("Exception)"), e.getMessage());
+        assertFalse(e.getMessage().contains(String.valueOf(server.getPort())), e.getMessage());
+    }
+
     // ---- collections ----
 
     @Test

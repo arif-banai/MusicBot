@@ -614,7 +614,9 @@ public class SpotifyApiClient
         }
         catch(IOException e)
         {
-            throw new SpotifyException(Kind.NETWORK, "Could not reach Spotify for " + what + ": " + e.getMessage());
+            // The class only: an I/O error's text can name hosts, ports and proxy details.
+            throw new SpotifyException(Kind.NETWORK, "Could not reach Spotify for " + what + " ("
+                    + e.getClass().getSimpleName() + ")");
         }
     }
 
