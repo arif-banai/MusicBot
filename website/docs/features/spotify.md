@@ -1,0 +1,170 @@
+---
+description: Play Spotify track, album and playlist links. The bot finds each song on YouTube and plays that.
+---
+
+# Spotify links
+
+Paste a Spotify track, album or playlist link into `play`, and the bot reads the song list from Spotify, then
+plays each song from YouTube — the actual recording, not a music video, live version, cover or sped-up upload,
+whenever YouTube has it. Spotify podcasts, shows and artist pages aren't supported yet; pasting one gets
+"Spotify podcasts and artist pages aren't supported yet. Paste a track, album or playlist."
+
+## Turning it on
+
+Spotify links are off by default. Turn them on in `config.txt`:
+
+```hocon
+playback {
+  spotify {
+    enabled = true
+  }
+}
+```
+
+If you're updating from an older version and `config.txt` doesn't have a `playback.spotify` block yet, the bot
+adds a commented-out one (with Spotify off) the next time it starts, backing up your old file first. Set
+`enabled = true` and restart again.
+
+In a container, set the environment variable instead of editing the file:
+`CONFIG_FORCE_playback_spotify_enabled=true`. See
+[Environment variables](../reference/config.md#environment-variables).
+
+With it on:
+
+- **Tracks, albums and public playlists** work for everyone, with no Spotify account.
+- **Private playlists and Liked Songs** (`spotify:liked`) need the bot owner to also turn on
+  [Spotify login](#logging-in).
+- A playlist link queues the whole playlist at once, up to `maxTracks` songs, showing Spotify's song names right
+  away.
+- Spotify links work anywhere a song link works: `play`, `playnext`, text commands, saved playlist files and the
+  autoplaylist.
+
+With Spotify off, pasting a Spotify link still gets a reply — "Spotify links are turned off on this bot." — with
+no setup and no network call.
+
+!!! note
+    `playback.transforms` never sees Spotify links: the bot recognises them before transforms run, whether
+    Spotify is on or off.
+
+## How songs are matched
+
+When a queued Spotify song is about to play, the bot searches YouTube for it one song ahead of what's currently
+playing, so a pasted playlist never fires a burst of searches up front — only one lookup is ever in flight per
+server. It scores the results: lengths have to agree, and words like "live", "sped up", "nightcore", "cover",
+"karaoke" or "instrumental" have to agree with the Spotify title too, not be something the YouTube upload added on
+its own.
+
+- **A clear best match** is used right away. It's then treated exactly like a pasted YouTube link: played from
+  the [yt-dlp library](ytdlp-library.md) if it's already downloaded, offered for download if that's set up, and
+  so on.
+- **A few plausible candidates, none clearly best** — see [Picking a match](#picking-a-match) below.
+- **Nothing close at all** — the song is skipped: "Couldn't find *Song* by *Artist* on YouTube, skipping."
+
+A picked video is remembered (`spotify-matches.json`, next to the bot: Spotify song ID to YouTube video ID), so
+the same Spotify song never asks again, on any server, even after a restart. Delete the file to forget every pick.
+
+On the now-playing panel and in the queue, the Spotify song's own title, artists and Spotify link show as usual;
+now-playing adds one small line naming the YouTube video actually playing.
+
+## Picking a match
+
+When the bot isn't sure which YouTube video is right, it posts up to 5 candidates in the channel the song was
+requested from: "Not sure which YouTube video is **Song** by Artist. Pick one:", with a menu showing each
+candidate's title, channel and length, tagged when its version differs from Spotify's ("live", "sped up", and so
+on), plus **Skip this song** as the last option.
+
+- **Who can pick:** the person who queued the song, or a [DJ](dj-role.md). Anyone else gets "Only the person who
+  queued this song, or a DJ, can pick."
+- **Timing:** the menu is posted while the song before it is still playing, so it's usually already answered by
+  the time the Spotify song's turn comes up. If a track is pasted on its own with nothing playing, it's asked
+  right away instead, the same as `/search`.
+- **Not answered in time:** if nobody picks by the song's turn (about a minute, if it was only just posted), the
+  song is skipped — "No one picked a match for *Song*, skipped." — and the queue moves on.
+- Stopping, skipping or clearing the queue closes any menu that's still open.
+
+Set `askWhenUnsure = false` to skip unsure songs automatically instead of asking.
+
+## Logging in
+
+Turn on `playback.spotify.login` to let the bot log into a Spotify account, which unlocks that account's private
+playlists and Liked Songs for everyone using the bot. **Use a spare Spotify account, not your main one** — anyone
+who can see the bot's DMs, or run `/spotify login`, controls that account's login from then on.
+
+1. Log into [open.spotify.com](https://open.spotify.com) in a browser, signed in as the spare account.
+2. Open your browser's developer tools (press F12, or right-click the page and choose **Inspect**) and find the
+   `sp_dc` cookie:
+     - **Chrome or Edge:** the **Application** tab → **Storage** → **Cookies** → `https://open.spotify.com` →
+       `sp_dc`.
+     - **Firefox:** the **Storage** tab → **Cookies** → `https://open.spotify.com` → `sp_dc`.
+   Copy its value (it looks something like `AQ...`, a few hundred characters). Treat it like a password for that
+   account — never share it or paste it anywhere but the bot's own login form.
+3. In Discord, press **Log in to Spotify** on the button in the bot's DM, or — if you're the owner — run
+   `/spotify login` yourself (it's hidden from everyone else, and the bot checks you're the owner again when you
+   submit). Paste the value into the box and submit it.
+
+The bot tries the cookie with Spotify before saving anything. On success you get "Logged in. Private Spotify
+playlists and Liked Songs now work."; on failure you get the reason, and nothing is saved. The cookie is kept in
+`spotifycookie.txt`, next to the bot — never in `config.txt`, never echoed back to you, and never shown by
+`/debug` (which reports only whether the file exists and the current login state). Delete the file to log out.
+
+**Without Discord** (Docker, Unraid): create `spotifycookie.txt` yourself, in the same folder as `config.txt`,
+containing only the `sp_dc` value and nothing else. The bot checks for it the next time it needs to log in — no
+restart required.
+
+If there's no cookie yet, or Spotify starts rejecting the one it has, the bot DMs the owner once with these same
+steps.
+
+## What login unlocks
+
+With login turned on and working, the bot can also load:
+
+- Private playlists that the logged-in account can see — its own, or ones shared with it as a collaborator.
+- That account's Liked Songs, with `spotify:liked`.
+
+<!-- TODO(live-check): confirm whether a private playlist someone else shares with the bot's logged-in account
+loads the same way as the account's own playlists, and update this section with the tested result. -->
+
+It does **not** unlock the private playlists or Liked Songs of whoever happens to run the command — only the
+bot's own logged-in account's.
+
+Without working login, a private or missing playlist gets "That Spotify playlist is private or doesn't exist.
+Make it public, or the bot owner can turn on Spotify login."; `spotify:liked` gets "Liked Songs needs Spotify
+login, which isn't set up on this bot."
+
+## Keeping Spotify working
+
+Spotify occasionally changes details of its web player that this feature depends on. When that happens:
+
+- A daily, automated check in the MusicBot repository compares the bot's bundled copy of those details against
+  Spotify's current web player and opens a pull request for the project owner to review (or, if it can't find
+  them at all, an issue). It never runs the bot and never logs in anywhere.
+- Once a fix is merged, it ships in the bot's next patch release.
+- If you'd rather not wait for a release, turn on `autoUpdate`: the bot then checks the MusicBot GitHub repo once
+  a day for newer values and starts using them automatically, within a day of the fix being merged. This only
+  ever talks to GitHub, never Spotify, for this check; a bad or unreachable file is ignored and the bot keeps
+  what it had.
+
+If you've dropped your own `spotify-values.json` next to the bot as an emergency fix, know that `autoUpdate` will
+replace it the first time GitHub's copy has a newer version — the bot logs that it did, it's not silent. Leave
+`autoUpdate` off if you want to keep pinning your own file on purpose.
+
+## Who can use it
+
+- Turning Spotify, and Spotify login, on: the bot owner, in `config.txt`.
+- Playing Spotify links: everyone, once Spotify is turned on.
+- Picking a match, or skipping one: the person who queued the song, or a [DJ](dj-role.md).
+- `/spotify login`: the bot owner only.
+
+## Settings
+
+All under `playback.spotify` in [config.txt](../reference/config.md#playback):
+
+| Setting | Default | What it does |
+|---|---|---|
+| `playback.spotify.enabled` | `false` | Turn Spotify links on. |
+| `playback.spotify.login` | `false` | Log into a Spotify account, for private playlists and Liked Songs. |
+| `playback.spotify.maxTracks` | `1000` | Most songs to load from one Spotify playlist, album or Liked Songs. |
+| `playback.spotify.askWhenUnsure` | `true` | Ask with a menu when the bot isn't sure which video is right. `false` skips those songs instead. |
+| `playback.spotify.autoUpdate` | `false` | Fetch updated Spotify values from the MusicBot GitHub repo once a day. |
+
+Next: [DJ role and permissions](dj-role.md).

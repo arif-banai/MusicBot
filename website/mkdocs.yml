@@ -85,6 +85,7 @@ nav:
       - Now-playing panel: features/now-playing.md
       - Queue, history and playlists: features/queue-history-playlists.md
       - yt-dlp library: features/ytdlp-library.md
+      - Spotify links: features/spotify.md
       - DJ role and permissions: features/dj-role.md
       - Audio sources: features/sources.md
       - Desktop app: features/gui.md

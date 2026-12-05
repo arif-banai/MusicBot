@@ -145,6 +145,27 @@ Command (JDA-Utils)              SlashCommand (JDA-Utils)
 | `AloneInVoiceHandler` | Auto-disconnect when alone in voice channel |
 | `TransformativeAudioSourceManager` | URL transformation via regex/CSS selectors |
 
+#### 4a. Spotify Subpackage: `audio.spotify`
+
+**Purpose**: Spotify track, album and playlist links. Spotify can't stream audio to the bot, so this package reads
+the song list from Spotify's web player and matches each song to a YouTube video, which then plays like an
+ordinary YouTube track.
+
+| Class | Role |
+|-------|------|
+| `SpotifyLink` | Parses `open.spotify.com` URLs and `spotify:` URIs into a `(type, id)` request |
+| `SpotifyAudioSourceManager` / `SpotifyDisabledSourceManager` | lavaplayer `AudioSourceManager`; registered in `PlayerManager.init()` before transforms and before the other audio sources, so Spotify links are recognised (and refused with a fixed message when off) ahead of everything else |
+| `SpotifyApiClient`, `SpotifyWebValues`, `SpotifyWebValuesProvider`, `SpotifyWebValuesUpdater` | Talk to Spotify's web player and keep the persisted-query hashes and TOTP secret current (bundled copy, optional local override, optional daily auto-update from GitHub) |
+| `SpotifyLogin` | The owner's optional Spotify login (`spotifycookie.txt`), for private playlists and Liked Songs |
+| `SpotifyMatchResolver` / `SpotifyMatchStore` | Scores YouTube search results against a Spotify song and remembers picks (`spotify-matches.json`) |
+| `SpotifyPlayback` / `SpotifyMatchPrompt` | Per-guild: picks the next Spotify song's video one song ahead, and runs the "pick a match" select menu when nothing is confident |
+
+**The `playPrepared` swap**: every track handed to the player goes through `AudioHandler.playPrepared()`. For a
+queued `SpotifyAudioTrack` placeholder, `AudioHandler` swaps in the YouTube track `SpotifyPlayback` already picked
+(or starts picking it) *before* that track reaches yt-dlp-library preparation — so the yt-dlp library, "Switch to
+library copy" suggestions and everything else downstream see one ordinary YouTube track, never the Spotify
+placeholder.
+
 ### 5. Queue Package: `queue`
 
 **Purpose**: Pluggable queue implementations.

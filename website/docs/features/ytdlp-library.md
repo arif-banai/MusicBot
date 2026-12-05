@@ -116,4 +116,4 @@ All under `ytdlp` in [config.txt](../reference/config.md#ytdlp):
 | `matching.minScore` | `0.85` | How alike titles must be, 0.0 to 1.0. |
 | `matching.alignSwitch` | `true` | Switch mid-song at the matching point instead of the start. |
 
-Next: [DJ role and permissions](dj-role.md).
+Next: [Spotify links](spotify.md).
