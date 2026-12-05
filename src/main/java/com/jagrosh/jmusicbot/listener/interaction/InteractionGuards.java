@@ -118,11 +118,12 @@ public final class InteractionGuards {
         AudioChannel botChannel = guild.getSelfMember().getVoiceState().getChannel();
         AudioChannel userChannel = member.getVoiceState().getChannel();
 
-        if (botChannel != null) {
-            if (!userChannel.equals(botChannel)) {
-                event.reply("You must be in the same voice channel to use this!").setEphemeral(true).queue();
-                return false;
-            }
+        if (botChannel != null && !userChannel.equals(botChannel)) {
+            event.reply("You must be in the same voice channel to use this!").setEphemeral(true).queue();
+            return false;
+        }
+        // Discord can still list the bot in this channel after a quick restart with no audio connection.
+        if (guild.getAudioManager().isConnected()) {
             return true;
         }
 

@@ -4,6 +4,7 @@ import com.jagrosh.jmusicbot.Bot;
 import com.jagrosh.jmusicbot.audio.AudioHandler;
 import com.jagrosh.jmusicbot.audio.NowPlayingInfo;
 import com.jagrosh.jmusicbot.audio.RequestMetadata;
+import com.jagrosh.jmusicbot.audio.spotify.SpotifyOrigin;
 import com.jagrosh.jmusicbot.listener.interaction.ComponentIdParsers;
 import com.jagrosh.jmusicbot.settings.RepeatMode;
 import com.jagrosh.jmusicbot.settings.Settings;
@@ -18,6 +19,7 @@ import net.dv8tion.jda.api.components.actionrow.ActionRow;
 import net.dv8tion.jda.api.components.buttons.Button;
 import net.dv8tion.jda.api.entities.User;
 import net.dv8tion.jda.api.entities.emoji.Emoji;
+import net.dv8tion.jda.api.utils.MarkdownSanitizer;
 import net.dv8tion.jda.api.utils.messages.MessageCreateBuilder;
 import net.dv8tion.jda.api.utils.messages.MessageCreateData;
 
@@ -51,7 +53,7 @@ public class MessageFormatter {
 
         String title = FormatUtil.filter(FormatUtil.getTrackTitle(info.track));
         try {
-            eb.setTitle(title, info.track.getInfo().uri);
+            eb.setTitle(title, FormatUtil.getTrackUrl(info.track));
         } catch (Exception ignored) {
             eb.setTitle(title);
         }
@@ -59,7 +61,7 @@ public class MessageFormatter {
         RepeatMode repeatMode = bot.getSettingsManager().getSettings(info.guild).getRepeatMode();
         eb.setDescription(buildPlaybackStatusDescription(bot, info, repeatMode, false));
 
-        String rawAuthor = info.track.getInfo().author;
+        String rawAuthor = FormatUtil.getTrackAuthor(info.track);
         String author = rawAuthor == null ? null : FormatUtil.filter(rawAuthor);
         if (author != null && (!author.isEmpty() && !author.equalsIgnoreCase("unknown artist"))) {
             eb.addField("Author", author, false);
@@ -101,7 +103,7 @@ public class MessageFormatter {
         eb.setColor(info.guild.getSelfMember().getColors().getPrimary());
         String title = FormatUtil.filter(FormatUtil.getTrackTitle(info.track));
         try {
-            eb.setTitle(title, info.track.getInfo().uri);
+            eb.setTitle(title, FormatUtil.getTrackUrl(info.track));
         } catch (Exception ignored) {
             eb.setTitle(title);
         }
@@ -189,7 +191,10 @@ public class MessageFormatter {
     }
 
     private static String buildPlaybackStatusDescription(Bot bot, NowPlayingInfo info, RepeatMode repeatMode, boolean minimalLayout) {
-        return buildPlaybackStatusLine(bot, info) + "\n" + buildMetadataSummaryLine(info, repeatMode, minimalLayout);
+        String status = buildPlaybackStatusLine(bot, info) + "\n" + buildMetadataSummaryLine(info, repeatMode, minimalLayout);
+        // A YouTube video picked for a Spotify song: name the video actually playing, under the title.
+        String playingFrom = FormatUtil.getPlayingFromLine(info.track);
+        return playingFrom == null ? status : "*" + MarkdownSanitizer.escape(FormatUtil.filter(playingFrom)) + "*\n" + status;
     }
 
     private static String formatQueuedLabel(int queueSize) {
@@ -261,7 +266,8 @@ public class MessageFormatter {
     {
         if (info.track instanceof LocalAudioTrack || !bot.getConfig().useNPImages())
             return null;
-        var artworkUrl = info.track.getInfo().artworkUrl;
+        SpotifyOrigin origin = FormatUtil.spotifyOrigin(info.track);
+        var artworkUrl = origin != null && origin.artworkUrl() != null ? origin.artworkUrl() : info.track.getInfo().artworkUrl;
         if (artworkUrl == null || artworkUrl.isEmpty())
             artworkUrl = "https://img.youtube.com/vi/" + info.track.getIdentifier() + "/mqdefault.jpg";
         return artworkUrl;

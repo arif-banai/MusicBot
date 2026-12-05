@@ -44,6 +44,7 @@ import com.jagrosh.jmusicbot.commands.v2.music.SearchSlashCmd;
 import com.jagrosh.jmusicbot.commands.v2.music.SeekSlashCmd;
 import com.jagrosh.jmusicbot.commands.v2.music.ShuffleSlashCmd;
 import com.jagrosh.jmusicbot.commands.v2.music.SkipSlashCmd;
+import com.jagrosh.jmusicbot.commands.v2.owner.SpotifyLoginSlashCmd;
 import com.jagrosh.jmusicbot.settings.SettingsManager;
 import com.jagrosh.jmusicbot.ytdlp.YtDlpSettings;
 import com.jagrosh.jmusicbot.utils.OtherUtil;
@@ -157,6 +158,9 @@ public class CommandFactory {
             cb.addSlashCommand(new LibrarySlashCmd(bot));
         }
 
+        if (hasSpotifyLoginCommand(config))
+            cb.addSlashCommand(new SpotifyLoginSlashCmd(bot));
+
         if (config.useEval())
             cb.addCommand(new EvalCmd(bot));
 
@@ -177,6 +181,11 @@ public class CommandFactory {
     public static boolean hasYtDlpCommands(BotConfig config) {
         YtDlpSettings settings = config == null ? null : config.getYtDlpSettings();
         return settings != null && settings.enabled();
+    }
+
+    /** Whether {@code /spotify login} is registered: only when Spotify and its login are both on. */
+    public static boolean hasSpotifyLoginCommand(BotConfig config) {
+        return config != null && config.isSpotifyEnabled() && config.isSpotifyLoginEnabled();
     }
 
     private static @NotNull AboutCommand createAboutCommand() {

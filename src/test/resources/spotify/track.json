@@ -1,0 +1,855 @@
+{
+  "data": {
+    "trackUnion": {
+      "__typename": "Track",
+      "associationsV3": {
+        "audioAssociations": {
+          "__typename": "TrackAudioAssociationPage",
+          "items": []
+        },
+        "videoAssociations": {
+          "totalCount": 1
+        }
+      },
+      "contentRating": {
+        "label": "NONE"
+      },
+      "contentRatingV2": null,
+      "duration": {
+        "totalMilliseconds": 213573
+      },
+      "id": "4cOdK2wGLETKBW3PvgPWqT",
+      "mediaType": "AUDIO",
+      "name": "Never Gonna Give You Up",
+      "playability": {
+        "playable": true,
+        "reason": "PLAYABLE"
+      },
+      "playcount": "1209157161",
+      "saved": false,
+      "sharingInfo": {
+        "shareId": "NJ7k6EvKR3WrtGHTYILWCg",
+        "shareUrl": "https://open.spotify.com/track/4cOdK2wGLETKBW3PvgPWqT?si=NJ7k6EvKR3WrtGHTYILWCg"
+      },
+      "trackNumber": 1,
+      "uri": "spotify:track:4cOdK2wGLETKBW3PvgPWqT",
+      "visualIdentity": {
+        "squareCoverImage": {
+          "__typename": "VisualIdentityImage",
+          "extractedColorSet": {
+            "encoreBaseSetTextColor": {
+              "alpha": 255,
+              "blue": 232,
+              "green": 198,
+              "red": 104
+            },
+            "highContrast": {
+              "backgroundBase": {
+                "alpha": 255,
+                "blue": 119,
+                "green": 89,
+                "red": 0
+              },
+              "backgroundTintedBase": {
+                "alpha": 255,
+                "blue": 81,
+                "green": 53,
+                "red": 0
+              },
+              "textBase": {
+                "alpha": 255,
+                "blue": 255,
+                "green": 255,
+                "red": 255
+              },
+              "textBrightAccent": {
+                "alpha": 255,
+                "blue": 255,
+                "green": 255,
+                "red": 255
+              },
+              "textSubdued": {
+                "alpha": 255,
+                "blue": 251,
+                "green": 217,
+                "red": 125
+              }
+            },
+            "higherContrast": {
+              "backgroundBase": {
+                "alpha": 255,
+                "blue": 84,
+                "green": 55,
+                "red": 0
+              },
+              "backgroundTintedBase": {
+                "alpha": 255,
+                "blue": 121,
+                "green": 90,
+                "red": 42
+              },
+              "textBase": {
+                "alpha": 255,
+                "blue": 255,
+                "green": 255,
+                "red": 255
+              },
+              "textBrightAccent": {
+                "alpha": 255,
+                "blue": 96,
+                "green": 215,
+                "red": 30
+              },
+              "textSubdued": {
+                "alpha": 255,
+                "blue": 251,
+                "green": 217,
+                "red": 125
+              }
+            },
+            "minContrast": {
+              "backgroundBase": {
+                "alpha": 255,
+                "blue": 160,
+                "green": 128,
+                "red": 16
+              },
+              "backgroundTintedBase": {
+                "alpha": 255,
+                "blue": 129,
+                "green": 98,
+                "red": 0
+              },
+              "textBase": {
+                "alpha": 255,
+                "blue": 255,
+                "green": 255,
+                "red": 255
+              },
+              "textBrightAccent": {
+                "alpha": 255,
+                "blue": 255,
+                "green": 255,
+                "red": 255
+              },
+              "textSubdued": {
+                "alpha": 255,
+                "blue": 255,
+                "green": 255,
+                "red": 255
+              }
+            }
+          }
+        }
+      },
+      "albumOfTrack": {
+        "copyright": {
+          "items": [
+            {
+              "text": "© 1987 BMG Rights Management (UK) Limited",
+              "type": "C"
+            },
+            {
+              "text": "℗ 1987 BMG Rights Management (UK) Limited",
+              "type": "P"
+            }
+          ],
+          "totalCount": 2
+        },
+        "courtesyLine": "",
+        "id": "5Z9iiGl2FcIfa3BMiv6OIw",
+        "date": {
+          "isoString": "1987-11-12T00:00:00Z",
+          "precision": "DAY",
+          "year": 1987
+        },
+        "name": "Whenever You Need Somebody",
+        "playability": {
+          "playable": true
+        },
+        "sharingInfo": {
+          "shareId": "YH30S4sKQoaKRUdd7S3U7g",
+          "shareUrl": "https://open.spotify.com/album/5Z9iiGl2FcIfa3BMiv6OIw?si=YH30S4sKQoaKRUdd7S3U7g"
+        },
+        "tracks": {
+          "items": [
+            {
+              "track": {
+                "trackNumber": 1,
+                "uri": "spotify:track:4cOdK2wGLETKBW3PvgPWqT"
+              }
+            },
+            {
+              "track": {
+                "trackNumber": 2,
+                "uri": "spotify:track:5owW7rEIdQkbL39wt0iEv8"
+              }
+            }
+          ],
+          "totalCount": 10
+        },
+        "type": "ALBUM",
+        "uri": "spotify:album:5Z9iiGl2FcIfa3BMiv6OIw",
+        "coverArt": {
+          "extractedColors": {
+            "colorRaw": {
+              "hex": "#1080A0"
+            }
+          },
+          "sources": [
+            {
+              "height": 300,
+              "url": "https://i.scdn.co/image/ab67616d00001e02baf89eb11ec7c657805d2da0",
+              "width": 300
+            },
+            {
+              "height": 64,
+              "url": "https://i.scdn.co/image/ab67616d00004851baf89eb11ec7c657805d2da0",
+              "width": 64
+            },
+            {
+              "height": 640,
+              "url": "https://i.scdn.co/image/ab67616d0000b273baf89eb11ec7c657805d2da0",
+              "width": 640
+            }
+          ]
+        }
+      },
+      "firstArtist": {
+        "items": [
+          {
+            "discography": {
+              "albums": {
+                "items": [
+                  {
+                    "releases": {
+                      "items": [
+                        {
+                          "date": {
+                            "isoString": "2026-06-15T00:00:00Z",
+                            "precision": "DAY",
+                            "year": 2026
+                          },
+                          "name": "50 (10th Anniversary Deluxe Edition)",
+                          "playability": {
+                            "playable": true
+                          },
+                          "sharingInfo": {
+                            "shareId": "y51vj7bBS1W08YKMKUewUA",
+                            "shareUrl": "https://open.spotify.com/album/2WlZ6L68eq4Wy7QUSI2ffK?si=y51vj7bBS1W08YKMKUewUA"
+                          },
+                          "tracks": {
+                            "items": [
+                              {
+                                "track": {
+                                  "trackNumber": 1,
+                                  "uri": "spotify:track:5XFTiU3U4c0VMEwmzltEU8"
+                                }
+                              },
+                              {
+                                "track": {
+                                  "trackNumber": 2,
+                                  "uri": "spotify:track:3VDkCENEwy65C4AcuLHXTf"
+                                }
+                              }
+                            ],
+                            "totalCount": 15
+                          },
+                          "type": "ALBUM",
+                          "uri": "spotify:album:2WlZ6L68eq4Wy7QUSI2ffK",
+                          "coverArt": {
+                            "extractedColors": {
+                              "colorRaw": {
+                                "hex": "#806868"
+                              }
+                            },
+                            "sources": [
+                              {
+                                "height": 300,
+                                "url": "https://i.scdn.co/image/ab67616d00001e0202f0b93ecab5bad9a8224b40",
+                                "width": 300
+                              },
+                              {
+                                "height": 64,
+                                "url": "https://i.scdn.co/image/ab67616d0000485102f0b93ecab5bad9a8224b40",
+                                "width": 64
+                              },
+                              {
+                                "height": 640,
+                                "url": "https://i.scdn.co/image/ab67616d0000b27302f0b93ecab5bad9a8224b40",
+                                "width": 640
+                              }
+                            ]
+                          }
+                        }
+                      ]
+                    }
+                  },
+                  {
+                    "releases": {
+                      "items": [
+                        {
+                          "date": {
+                            "isoString": "2024-08-30T00:00:00Z",
+                            "precision": "DAY",
+                            "year": 2024
+                          },
+                          "name": "Free (Deluxe Edition - 2024 Remaster)",
+                          "playability": {
+                            "playable": true
+                          },
+                          "sharingInfo": {
+                            "shareId": "CmA3IHWrT0CvyjLKXv9RmQ",
+                            "shareUrl": "https://open.spotify.com/album/2bMMC4fA3rqBgiuMxduxmq?si=CmA3IHWrT0CvyjLKXv9RmQ"
+                          },
+                          "tracks": {
+                            "items": [
+                              {
+                                "track": {
+                                  "trackNumber": 1,
+                                  "uri": "spotify:track:5BObdqy4S9nn41BGdEmNJ5"
+                                }
+                              },
+                              {
+                                "track": {
+                                  "trackNumber": 2,
+                                  "uri": "spotify:track:0xBOoDnajkuY4RFG11E9QL"
+                                }
+                              }
+                            ],
+                            "totalCount": 29
+                          },
+                          "type": "ALBUM",
+                          "uri": "spotify:album:2bMMC4fA3rqBgiuMxduxmq",
+                          "coverArt": {
+                            "extractedColors": {
+                              "colorRaw": {
+                                "hex": "#C0A868"
+                              }
+                            },
+                            "sources": [
+                              {
+                                "height": 300,
+                                "url": "https://i.scdn.co/image/ab67616d00001e029b6b16d986a7eebb6e877957",
+                                "width": 300
+                              },
+                              {
+                                "height": 64,
+                                "url": "https://i.scdn.co/image/ab67616d000048519b6b16d986a7eebb6e877957",
+                                "width": 64
+                              },
+                              {
+                                "height": 640,
+                                "url": "https://i.scdn.co/image/ab67616d0000b2739b6b16d986a7eebb6e877957",
+                                "width": 640
+                              }
+                            ]
+                          }
+                        }
+                      ]
+                    }
+                  }
+                ],
+                "totalCount": 12
+              },
+              "popularReleasesAlbums": {
+                "items": [
+                  {
+                    "date": {
+                      "isoString": "2022-05-20T00:00:00Z",
+                      "precision": "DAY",
+                      "year": 2022
+                    },
+                    "name": "Whenever You Need Somebody (Deluxe Edition - 2022 Remaster)",
+                    "playability": {
+                      "playable": true
+                    },
+                    "sharingInfo": {
+                      "shareId": "VAh1w9JjRWWBuchv4CEAbQ",
+                      "shareUrl": "https://open.spotify.com/album/4C4LvbYS0pxXLW5sGD9EK5?si=VAh1w9JjRWWBuchv4CEAbQ"
+                    },
+                    "tracks": {
+                      "items": [
+                        {
+                          "track": {
+                            "trackNumber": 1,
+                            "uri": "spotify:track:0yNttAVwMr39qyODHNIkrY"
+                          }
+                        },
+                        {
+                          "track": {
+                            "trackNumber": 2,
+                            "uri": "spotify:track:4lnT4WOoZGzicGkzsLkdaP"
+                          }
+                        }
+                      ],
+                      "totalCount": 36
+                    },
+                    "type": "ALBUM",
+                    "uri": "spotify:album:4C4LvbYS0pxXLW5sGD9EK5",
+                    "coverArt": {
+                      "extractedColors": {
+                        "colorRaw": {
+                          "hex": "#304880"
+                        }
+                      },
+                      "sources": [
+                        {
+                          "height": 300,
+                          "url": "https://i.scdn.co/image/ab67616d00001e023a67639779ccabd632e1a80e",
+                          "width": 300
+                        },
+                        {
+                          "height": 64,
+                          "url": "https://i.scdn.co/image/ab67616d000048513a67639779ccabd632e1a80e",
+                          "width": 64
+                        },
+                        {
+                          "height": 640,
+                          "url": "https://i.scdn.co/image/ab67616d0000b2733a67639779ccabd632e1a80e",
+                          "width": 640
+                        }
+                      ]
+                    }
+                  },
+                  {
+                    "date": {
+                      "isoString": "1987-11-16T00:00:00Z",
+                      "precision": "DAY",
+                      "year": 1987
+                    },
+                    "name": "Whenever You Need Somebody",
+                    "playability": {
+                      "playable": true
+                    },
+                    "sharingInfo": {
+                      "shareId": "KRG6oDPjTyKX_ioWYLobDQ",
+                      "shareUrl": "https://open.spotify.com/album/6eUW0wxWtzkFdaEFsTJto6?si=KRG6oDPjTyKX_ioWYLobDQ"
+                    },
+                    "tracks": {
+                      "items": [
+                        {
+                          "track": {
+                            "trackNumber": 1,
+                            "uri": "spotify:track:4PTG3Z6ehGkBFwjybzWkR8"
+                          }
+                        },
+                        {
+                          "track": {
+                            "trackNumber": 2,
+                            "uri": "spotify:track:3X4r1d2VDYjgPYjAEjbEM7"
+                          }
+                        }
+                      ],
+                      "totalCount": 10
+                    },
+                    "type": "SINGLE",
+                    "uri": "spotify:album:6eUW0wxWtzkFdaEFsTJto6",
+                    "coverArt": {
+                      "extractedColors": {
+                        "colorRaw": {
+                          "hex": "#1080A0"
+                        }
+                      },
+                      "sources": [
+                        {
+                          "height": 300,
+                          "url": "https://i.scdn.co/image/ab67616d00001e0215ebbedaacef61af244262a8",
+                          "width": 300
+                        },
+                        {
+                          "height": 64,
+                          "url": "https://i.scdn.co/image/ab67616d0000485115ebbedaacef61af244262a8",
+                          "width": 64
+                        },
+                        {
+                          "height": 640,
+                          "url": "https://i.scdn.co/image/ab67616d0000b27315ebbedaacef61af244262a8",
+                          "width": 640
+                        }
+                      ]
+                    }
+                  }
+                ]
+              },
+              "singles": {
+                "items": [
+                  {
+                    "releases": {
+                      "items": [
+                        {
+                          "date": {
+                            "isoString": "2026-04-10T00:00:00Z",
+                            "precision": "DAY",
+                            "year": 2026
+                          },
+                          "name": "Raindrops",
+                          "playability": {
+                            "playable": true
+                          },
+                          "sharingInfo": {
+                            "shareId": "qpTP45MaR7iGmsQiZZ7ASw",
+                            "shareUrl": "https://open.spotify.com/album/0xOvvd9BQwlhJTnKfgB2zz?si=qpTP45MaR7iGmsQiZZ7ASw"
+                          },
+                          "tracks": {
+                            "items": [
+                              {
+                                "track": {
+                                  "trackNumber": 1,
+                                  "uri": "spotify:track:4zyZGnRXssrBw7kai563hq"
+                                }
+                              },
+                              {
+                                "track": {
+                                  "trackNumber": 2,
+                                  "uri": "spotify:track:5su5QxnUiPx9R0YY60Srhy"
+                                }
+                              }
+                            ],
+                            "totalCount": 2
+                          },
+                          "type": "SINGLE",
+                          "uri": "spotify:album:0xOvvd9BQwlhJTnKfgB2zz",
+                          "coverArt": {
+                            "extractedColors": {
+                              "colorRaw": {
+                                "hex": "#780010"
+                              }
+                            },
+                            "sources": [
+                              {
+                                "height": 300,
+                                "url": "https://i.scdn.co/image/ab67616d00001e02fe8a8d62b127592ff546d9c8",
+                                "width": 300
+                              },
+                              {
+                                "height": 64,
+                                "url": "https://i.scdn.co/image/ab67616d00004851fe8a8d62b127592ff546d9c8",
+                                "width": 64
+                              },
+                              {
+                                "height": 640,
+                                "url": "https://i.scdn.co/image/ab67616d0000b273fe8a8d62b127592ff546d9c8",
+                                "width": 640
+                              }
+                            ]
+                          }
+                        }
+                      ]
+                    }
+                  },
+                  {
+                    "releases": {
+                      "items": [
+                        {
+                          "date": {
+                            "isoString": "2026-02-06T00:00:00Z",
+                            "precision": "DAY",
+                            "year": 2026
+                          },
+                          "name": "Waiting On You",
+                          "playability": {
+                            "playable": true
+                          },
+                          "sharingInfo": {
+                            "shareId": "DUpkn3JZTyiuMr_DTqnVWA",
+                            "shareUrl": "https://open.spotify.com/album/5U0RVHlHR4ywoPiOxosTgv?si=DUpkn3JZTyiuMr_DTqnVWA"
+                          },
+                          "tracks": {
+                            "items": [
+                              {
+                                "track": {
+                                  "trackNumber": 1,
+                                  "uri": "spotify:track:1jRBuxhnhUf4E7VpkfOYjj"
+                                }
+                              }
+                            ],
+                            "totalCount": 1
+                          },
+                          "type": "SINGLE",
+                          "uri": "spotify:album:5U0RVHlHR4ywoPiOxosTgv",
+                          "coverArt": {
+                            "extractedColors": {
+                              "colorRaw": {
+                                "hex": "#607080"
+                              }
+                            },
+                            "sources": [
+                              {
+                                "height": 300,
+                                "url": "https://i.scdn.co/image/ab67616d00001e028f59c9c01c3ce2aef9c29f56",
+                                "width": 300
+                              },
+                              {
+                                "height": 64,
+                                "url": "https://i.scdn.co/image/ab67616d000048518f59c9c01c3ce2aef9c29f56",
+                                "width": 64
+                              },
+                              {
+                                "height": 640,
+                                "url": "https://i.scdn.co/image/ab67616d0000b2738f59c9c01c3ce2aef9c29f56",
+                                "width": 640
+                              }
+                            ]
+                          }
+                        }
+                      ]
+                    }
+                  }
+                ],
+                "totalCount": 44
+              },
+              "topTracks": {
+                "items": [
+                  {
+                    "track": {
+                      "albumOfTrack": {
+                        "name": "Whenever You Need Somebody (Deluxe Edition - 2022 Remaster)",
+                        "uri": "spotify:album:4C4LvbYS0pxXLW5sGD9EK5",
+                        "coverArt": {
+                          "extractedColors": {
+                            "colorRaw": {
+                              "hex": "#304880"
+                            }
+                          },
+                          "sources": [
+                            {
+                              "height": 300,
+                              "url": "https://i.scdn.co/image/ab67616d00001e023a67639779ccabd632e1a80e",
+                              "width": 300
+                            },
+                            {
+                              "height": 64,
+                              "url": "https://i.scdn.co/image/ab67616d000048513a67639779ccabd632e1a80e",
+                              "width": 64
+                            },
+                            {
+                              "height": 640,
+                              "url": "https://i.scdn.co/image/ab67616d0000b2733a67639779ccabd632e1a80e",
+                              "width": 640
+                            }
+                          ]
+                        }
+                      },
+                      "artists": {
+                        "items": [
+                          {
+                            "profile": {
+                              "name": "Rick Astley"
+                            },
+                            "uri": "spotify:artist:0gxyHStUsqpMadRV0Di1Qt"
+                          }
+                        ]
+                      },
+                      "associationsV3": {
+                        "audioAssociations": {
+                          "totalCount": 0,
+                          "__typename": "TrackAudioAssociationPage",
+                          "items": []
+                        },
+                        "videoAssociations": {
+                          "totalCount": 1
+                        }
+                      },
+                      "contentRating": {
+                        "label": "NONE"
+                      },
+                      "duration": {
+                        "totalMilliseconds": 213560
+                      },
+                      "id": "0yNttAVwMr39qyODHNIkrY",
+                      "mediaType": "AUDIO",
+                      "name": "Never Gonna Give You Up - 2022 Remaster",
+                      "playability": {
+                        "playable": true
+                      },
+                      "playcount": "1209157161",
+                      "previews": {
+                        "audioPreviews": {
+                          "items": [
+                            {
+                              "url": "https://p.scdn.co/mp3-preview/40a780b231e5ed130483bec7917b6c9a4f8a4708"
+                            }
+                          ]
+                        }
+                      },
+                      "uri": "spotify:track:0yNttAVwMr39qyODHNIkrY"
+                    }
+                  },
+                  {
+                    "track": {
+                      "albumOfTrack": {
+                        "name": "Whenever You Need Somebody (Deluxe Edition - 2022 Remaster)",
+                        "uri": "spotify:album:4C4LvbYS0pxXLW5sGD9EK5",
+                        "coverArt": {
+                          "extractedColors": {
+                            "colorRaw": {
+                              "hex": "#304880"
+                            }
+                          },
+                          "sources": [
+                            {
+                              "height": 300,
+                              "url": "https://i.scdn.co/image/ab67616d00001e023a67639779ccabd632e1a80e",
+                              "width": 300
+                            },
+                            {
+                              "height": 64,
+                              "url": "https://i.scdn.co/image/ab67616d000048513a67639779ccabd632e1a80e",
+                              "width": 64
+                            },
+                            {
+                              "height": 640,
+                              "url": "https://i.scdn.co/image/ab67616d0000b2733a67639779ccabd632e1a80e",
+                              "width": 640
+                            }
+                          ]
+                        }
+                      },
+                      "artists": {
+                        "items": [
+                          {
+                            "profile": {
+                              "name": "Rick Astley"
+                            },
+                            "uri": "spotify:artist:0gxyHStUsqpMadRV0Di1Qt"
+                          }
+                        ]
+                      },
+                      "associationsV3": {
+                        "audioAssociations": {
+                          "totalCount": 0,
+                          "__typename": "TrackAudioAssociationPage",
+                          "items": []
+                        },
+                        "videoAssociations": {
+                          "totalCount": 1
+                        }
+                      },
+                      "contentRating": {
+                        "label": "NONE"
+                      },
+                      "duration": {
+                        "totalMilliseconds": 205573
+                      },
+                      "id": "0txA8cFKpWRm9qjuetgH3O",
+                      "mediaType": "AUDIO",
+                      "name": "Together Forever - 2022 Remaster",
+                      "playability": {
+                        "playable": true
+                      },
+                      "playcount": "221053514",
+                      "previews": {
+                        "audioPreviews": {
+                          "items": [
+                            {
+                              "url": "https://p.scdn.co/mp3-preview/232347ea8e18d9cc6e7df7d227dbe98d7d999f36"
+                            }
+                          ]
+                        }
+                      },
+                      "uri": "spotify:track:0txA8cFKpWRm9qjuetgH3O"
+                    }
+                  }
+                ]
+              }
+            },
+            "id": "0gxyHStUsqpMadRV0Di1Qt",
+            "profile": {
+              "name": "Rick Astley"
+            },
+            "relatedContent": {
+              "relatedArtists": {
+                "items": [
+                  {
+                    "id": "6kz53iCdBSqhQCZ21CoLcc",
+                    "profile": {
+                      "name": "Culture Club"
+                    },
+                    "uri": "spotify:artist:6kz53iCdBSqhQCZ21CoLcc",
+                    "visuals": {
+                      "avatarImage": {
+                        "sources": [
+                          {
+                            "height": 640,
+                            "url": "https://i.scdn.co/image/ab6761610000e5eb373b4aa8b6b5ca058a67307f",
+                            "width": 640
+                          },
+                          {
+                            "height": 160,
+                            "url": "https://i.scdn.co/image/ab6761610000f178373b4aa8b6b5ca058a67307f",
+                            "width": 160
+                          },
+                          {
+                            "height": 320,
+                            "url": "https://i.scdn.co/image/ab67616100005174373b4aa8b6b5ca058a67307f",
+                            "width": 320
+                          }
+                        ]
+                      }
+                    }
+                  },
+                  {
+                    "id": "0NKDgy9j66h3DLnN8qu1bB",
+                    "profile": {
+                      "name": "Eurythmics"
+                    },
+                    "uri": "spotify:artist:0NKDgy9j66h3DLnN8qu1bB",
+                    "visuals": {
+                      "avatarImage": {
+                        "sources": [
+                          {
+                            "height": 640,
+                            "url": "https://i.scdn.co/image/ab6761610000e5eb145a01fb993c3088fe6ac5e7",
+                            "width": 640
+                          },
+                          {
+                            "height": 160,
+                            "url": "https://i.scdn.co/image/ab6761610000f178145a01fb993c3088fe6ac5e7",
+                            "width": 160
+                          },
+                          {
+                            "height": 320,
+                            "url": "https://i.scdn.co/image/ab67616100005174145a01fb993c3088fe6ac5e7",
+                            "width": 320
+                          }
+                        ]
+                      }
+                    }
+                  }
+                ],
+                "totalCount": 40
+              }
+            },
+            "uri": "spotify:artist:0gxyHStUsqpMadRV0Di1Qt",
+            "visuals": {
+              "avatarImage": {
+                "sources": [
+                  {
+                    "height": 640,
+                    "url": "https://i.scdn.co/image/ab6761610000e5eb854861dff9a24a1ed3dfdc7d",
+                    "width": 640
+                  },
+                  {
+                    "height": 160,
+                    "url": "https://i.scdn.co/image/ab6761610000f178854861dff9a24a1ed3dfdc7d",
+                    "width": 160
+                  },
+                  {
+                    "height": 320,
+                    "url": "https://i.scdn.co/image/ab67616100005174854861dff9a24a1ed3dfdc7d",
+                    "width": 320
+                  }
+                ]
+              }
+            }
+          }
+        ],
+        "totalCount": 1
+      },
+      "otherArtists": {
+        "items": []
+      }
+    }
+  }
+}

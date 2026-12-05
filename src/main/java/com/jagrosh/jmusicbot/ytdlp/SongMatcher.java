@@ -147,6 +147,27 @@ public final class SongMatcher {
         return build(titlePart, artistPart, lengthMs, isrc);
     }
 
+    /**
+     * A song whose title and artist are known separately, as in a catalogue like Spotify's. Unlike
+     * {@link #song}, the title is never split as "Artist - Title": "Hey Jude - Live at Wembley"
+     * keeps "live at wembley" in its title (and its version words). Parts after a dash that are
+     * only noise ("- 2009 Remaster") are dropped.
+     */
+    public static Song catalogue(@Nullable String title, @Nullable String artist, long lengthMs,
+                                 @Nullable String isrc) {
+        String text = stripBrackets(fold(title));
+        return build(String.join(" ", segments(text, "")), cleanAuthor(artist), lengthMs, isrc);
+    }
+
+    /**
+     * The version classes ("live", "sped", "nightcore", ...) named anywhere in {@code text}, which
+     * is not split or cleaned first: in "Nightcore - Song" the word counts even though
+     * {@link #song} would read it as the artist.
+     */
+    public static Set<String> versionsIn(@Nullable String text) {
+        return Set.copyOf(versions(fold(text)));
+    }
+
     /** The requested track as a song. */
     public static Song of(AudioTrackInfo info) {
         return song(info.title, info.author, info.isStream ? 0L : info.length, info.isrc);
@@ -287,9 +308,10 @@ public final class SongMatcher {
      * {@link #score}, but with the duration and version gates skipped (an unknown or wildly
      * different length, or a live version of the same song, never zeroes it). The ISRC and
      * generic-title gates still apply. Used only to pick the closest candidate to report when
-     * nothing actually matches, so {@link #whyNot} can then name the duration or version.
+     * nothing actually matches, so {@link #whyNot} can then name the duration or version. Also
+     * used to rank Spotify "pick a match" candidates, where a live or sped-up version is offered.
      */
-    static double rawScore(Song a, Song b) {
+    public static double rawScore(Song a, Song b) {
         return scoreIgnoringDuration(a, b, false);
     }
 

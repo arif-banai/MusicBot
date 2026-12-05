@@ -1,0 +1,1578 @@
+{
+  "data": {
+    "playlistV2": {
+      "__typename": "Playlist",
+      "content": {
+        "__typename": "PlaylistItemsPage",
+        "items": [
+          {
+            "addedAt": {
+              "isoString": "2023-03-10T15:02:42Z"
+            },
+            "addedBy": {
+              "data": {
+                "__typename": "User",
+                "avatar": null,
+                "name": "test-user",
+                "socialHandle": null,
+                "uri": "spotify:user:test-user",
+                "username": "test-user"
+              }
+            },
+            "attributes": [],
+            "itemV2": {
+              "__typename": "TrackResponseWrapper",
+              "data": {
+                "__typename": "Track",
+                "albumOfTrack": {
+                  "artists": {
+                    "items": [
+                      {
+                        "profile": {
+                          "name": "KaiMina"
+                        },
+                        "uri": "spotify:artist:1YbV2vi1q7Dwulh7WbN8pC"
+                      }
+                    ]
+                  },
+                  "coverArt": {
+                    "sources": [
+                      {
+                        "height": 300,
+                        "url": "https://i.scdn.co/image/ab67616d00001e02c5f03ce779813e28425ede10",
+                        "width": 300
+                      },
+                      {
+                        "height": 64,
+                        "url": "https://i.scdn.co/image/ab67616d00004851c5f03ce779813e28425ede10",
+                        "width": 64
+                      },
+                      {
+                        "height": 640,
+                        "url": "https://i.scdn.co/image/ab67616d0000b273c5f03ce779813e28425ede10",
+                        "width": 640
+                      }
+                    ]
+                  },
+                  "date": {
+                    "isoString": "2022-09-24T00:00:00Z",
+                    "precision": "DAY"
+                  },
+                  "name": "On The Regular",
+                  "uri": "spotify:album:07U85DOgKJq5G80s8rQl8h"
+                },
+                "artists": {
+                  "items": [
+                    {
+                      "profile": {
+                        "name": "KaiMina"
+                      },
+                      "uri": "spotify:artist:1YbV2vi1q7Dwulh7WbN8pC"
+                    }
+                  ]
+                },
+                "associationsV3": {
+                  "audioAssociations": {
+                    "__typename": "TrackAudioAssociationPage",
+                    "items": []
+                  },
+                  "videoAssociations": {
+                    "totalCount": 0
+                  }
+                },
+                "contentRating": {
+                  "label": "EXPLICIT"
+                },
+                "discNumber": 1,
+                "trackDuration": {
+                  "totalMilliseconds": 290847
+                },
+                "mediaType": "AUDIO",
+                "name": "On The Regular",
+                "playability": {
+                  "playable": true,
+                  "reason": "PLAYABLE"
+                },
+                "playcount": "7811057",
+                "playlistAudioAttributes": {
+                  "bpm": 130.0050048828125,
+                  "key": {
+                    "camelotKey": {
+                      "color": "#7ff2a9",
+                      "value": "2A"
+                    },
+                    "key": "D#",
+                    "mode": "MODE_MINOR"
+                  }
+                },
+                "trackNumber": 1,
+                "uri": "spotify:track:26Dci4txgyfyMFt8SMr7Dn"
+              }
+            },
+            "itemV3": {
+              "__typename": "EntityResponseWrapper",
+              "data": {
+                "__typename": "Entity",
+                "consumptionExperienceTrait": {
+                  "__typename": "ConsumptionExperienceTrait",
+                  "contentRatings": [
+                    "CONTENT_RATING_EXPLICIT"
+                  ],
+                  "duration": {
+                    "nanoSeconds": 809000000,
+                    "seconds": 290
+                  },
+                  "formats": [
+                    "FORMAT_AUDIO",
+                    "FORMAT_LOSSLESS"
+                  ]
+                },
+                "contentExperienceTrait": {
+                  "__typename": "ContentExperienceTrait",
+                  "contentExperience": "CONTENT_EXPERIENCE_MUSIC"
+                },
+                "entityTypeTrait": {
+                  "__typename": "EntityTypeTrait",
+                  "type": "ENTITY_TYPE_TRACK"
+                },
+                "identityTrait": {
+                  "__typename": "IdentityTrait",
+                  "contentHierarchyParent": {
+                    "__typename": "Entity",
+                    "identityTrait": {
+                      "__typename": "IdentityTrait",
+                      "name": "On The Regular"
+                    },
+                    "publishingMetadataTrait": {
+                      "__typename": "PublishingMetadataTrait",
+                      "firstPublishedAt": {
+                        "isoString": "2022-09-24",
+                        "precision": "DAY"
+                      }
+                    },
+                    "uri": "spotify:album:07U85DOgKJq5G80s8rQl8h"
+                  },
+                  "contributors": {
+                    "items": [
+                      {
+                        "name": "KaiMina",
+                        "uri": "spotify:artist:1YbV2vi1q7Dwulh7WbN8pC"
+                      }
+                    ],
+                    "totalCount": 1
+                  },
+                  "description": "",
+                  "name": "On The Regular",
+                  "type": "Song"
+                },
+                "playability": {
+                  "playable": true,
+                  "reason": "PLAYABLE"
+                },
+                "uri": "spotify:track:26Dci4txgyfyMFt8SMr7Dn",
+                "visualIdentityTrait": {
+                  "__typename": "VisualIdentityTrait",
+                  "sixteenByNineCoverImage": null,
+                  "squareCoverImage": {
+                    "extractedColorSet": {
+                      "encoreBaseSetTextColor": {
+                        "alpha": 255,
+                        "blue": 167,
+                        "green": 171,
+                        "red": 233
+                      },
+                      "highContrast": {
+                        "backgroundBase": {
+                          "alpha": 255,
+                          "blue": 24,
+                          "green": 24,
+                          "red": 72
+                        },
+                        "backgroundTintedBase": {
+                          "alpha": 255,
+                          "blue": 61,
+                          "green": 63,
+                          "red": 116
+                        },
+                        "textBase": {
+                          "alpha": 255,
+                          "blue": 255,
+                          "green": 255,
+                          "red": 255
+                        },
+                        "textBrightAccent": {
+                          "alpha": 255,
+                          "blue": 255,
+                          "green": 255,
+                          "red": 255
+                        },
+                        "textSubdued": {
+                          "alpha": 255,
+                          "blue": 186,
+                          "green": 190,
+                          "red": 253
+                        }
+                      },
+                      "higherContrast": {
+                        "backgroundBase": {
+                          "alpha": 255,
+                          "blue": 24,
+                          "green": 24,
+                          "red": 72
+                        },
+                        "backgroundTintedBase": {
+                          "alpha": 255,
+                          "blue": 61,
+                          "green": 63,
+                          "red": 116
+                        },
+                        "textBase": {
+                          "alpha": 255,
+                          "blue": 255,
+                          "green": 255,
+                          "red": 255
+                        },
+                        "textBrightAccent": {
+                          "alpha": 255,
+                          "blue": 96,
+                          "green": 215,
+                          "red": 30
+                        },
+                        "textSubdued": {
+                          "alpha": 255,
+                          "blue": 186,
+                          "green": 190,
+                          "red": 253
+                        }
+                      },
+                      "minContrast": {
+                        "backgroundBase": {
+                          "alpha": 255,
+                          "blue": 24,
+                          "green": 24,
+                          "red": 72
+                        },
+                        "backgroundTintedBase": {
+                          "alpha": 255,
+                          "blue": 61,
+                          "green": 63,
+                          "red": 116
+                        },
+                        "textBase": {
+                          "alpha": 255,
+                          "blue": 255,
+                          "green": 255,
+                          "red": 255
+                        },
+                        "textBrightAccent": {
+                          "alpha": 255,
+                          "blue": 255,
+                          "green": 255,
+                          "red": 255
+                        },
+                        "textSubdued": {
+                          "alpha": 255,
+                          "blue": 255,
+                          "green": 255,
+                          "red": 255
+                        }
+                      }
+                    },
+                    "image": {
+                      "data": {
+                        "__typename": "ImageV2",
+                        "sources": [
+                          {
+                            "imageFormat": "WEBP",
+                            "maxHeight": 640,
+                            "maxWidth": 640,
+                            "url": "https://image-cdn-ak.spotifycdn.com/image/ab67616d000075a0c5f03ce779813e28425ede10"
+                          },
+                          {
+                            "imageFormat": "WEBP",
+                            "maxHeight": 64,
+                            "maxWidth": 64,
+                            "url": "https://image-cdn-ak.spotifycdn.com/image/ab67616d000090d5c5f03ce779813e28425ede10"
+                          },
+                          {
+                            "imageFormat": "WEBP",
+                            "maxHeight": 300,
+                            "maxWidth": 300,
+                            "url": "https://image-cdn-ak.spotifycdn.com/image/ab67616d0000ab87c5f03ce779813e28425ede10"
+                          }
+                        ]
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            "uid": "2ba23d20b1f0460f"
+          },
+          {
+            "addedAt": {
+              "isoString": "2023-03-10T17:43:56Z"
+            },
+            "addedBy": {
+              "data": {
+                "__typename": "User",
+                "avatar": null,
+                "name": "test-user",
+                "socialHandle": null,
+                "uri": "spotify:user:test-user",
+                "username": "test-user"
+              }
+            },
+            "attributes": [],
+            "itemV2": {
+              "__typename": "TrackResponseWrapper",
+              "data": {
+                "__typename": "Track",
+                "albumOfTrack": {
+                  "artists": {
+                    "items": [
+                      {
+                        "profile": {
+                          "name": "!Dav1d"
+                        },
+                        "uri": "spotify:artist:1T0dilXQ364ci4Sl22Kn9n"
+                      }
+                    ]
+                  },
+                  "coverArt": {
+                    "sources": [
+                      {
+                        "height": 300,
+                        "url": "https://i.scdn.co/image/ab67616d00001e02abbaaac42a901192d5789a1b",
+                        "width": 300
+                      },
+                      {
+                        "height": 64,
+                        "url": "https://i.scdn.co/image/ab67616d00004851abbaaac42a901192d5789a1b",
+                        "width": 64
+                      },
+                      {
+                        "height": 640,
+                        "url": "https://i.scdn.co/image/ab67616d0000b273abbaaac42a901192d5789a1b",
+                        "width": 640
+                      }
+                    ]
+                  },
+                  "date": {
+                    "isoString": "2022-08-12T00:00:00Z",
+                    "precision": "DAY"
+                  },
+                  "name": "Mercedes Hoe",
+                  "uri": "spotify:album:4SzDLJXfCJe1tZYhiDBgC9"
+                },
+                "artists": {
+                  "items": [
+                    {
+                      "profile": {
+                        "name": "!Dav1d"
+                      },
+                      "uri": "spotify:artist:1T0dilXQ364ci4Sl22Kn9n"
+                    }
+                  ]
+                },
+                "associationsV3": {
+                  "audioAssociations": {
+                    "__typename": "TrackAudioAssociationPage",
+                    "items": []
+                  },
+                  "videoAssociations": {
+                    "totalCount": 0
+                  }
+                },
+                "contentRating": {
+                  "label": "EXPLICIT"
+                },
+                "discNumber": 1,
+                "trackDuration": {
+                  "totalMilliseconds": 140805
+                },
+                "mediaType": "AUDIO",
+                "name": "Mercedes Hoe",
+                "playability": {
+                  "playable": false,
+                  "reason": "COUNTRY_RESTRICTED"
+                },
+                "playcount": "0",
+                "playlistAudioAttributes": {
+                  "bpm": 152.9239959716797,
+                  "key": {
+                    "camelotKey": {
+                      "color": "#ff80b4",
+                      "value": "7B"
+                    },
+                    "key": "F",
+                    "mode": "MODE_MAJOR"
+                  }
+                },
+                "trackNumber": 1,
+                "uri": "spotify:track:5QmQIngR2TeVqGzRAHxhfD"
+              }
+            },
+            "itemV3": {
+              "__typename": "EntityResponseWrapper",
+              "data": {
+                "__typename": "Entity",
+                "consumptionExperienceTrait": {
+                  "__typename": "ConsumptionExperienceTrait",
+                  "contentRatings": [
+                    "CONTENT_RATING_EXPLICIT"
+                  ],
+                  "duration": {
+                    "nanoSeconds": 805000000,
+                    "seconds": 140
+                  },
+                  "formats": [
+                    "FORMAT_AUDIO",
+                    "FORMAT_LOSSLESS"
+                  ]
+                },
+                "contentExperienceTrait": {
+                  "__typename": "ContentExperienceTrait",
+                  "contentExperience": "CONTENT_EXPERIENCE_MUSIC"
+                },
+                "entityTypeTrait": {
+                  "__typename": "EntityTypeTrait",
+                  "type": "ENTITY_TYPE_TRACK"
+                },
+                "identityTrait": {
+                  "__typename": "IdentityTrait",
+                  "contentHierarchyParent": {
+                    "__typename": "Entity",
+                    "identityTrait": {
+                      "__typename": "IdentityTrait",
+                      "name": "Mercedes Hoe"
+                    },
+                    "publishingMetadataTrait": {
+                      "__typename": "PublishingMetadataTrait",
+                      "firstPublishedAt": {
+                        "isoString": "2022-08-12",
+                        "precision": "DAY"
+                      }
+                    },
+                    "uri": "spotify:album:4SzDLJXfCJe1tZYhiDBgC9"
+                  },
+                  "contributors": {
+                    "items": [
+                      {
+                        "name": "!Dav1d",
+                        "uri": "spotify:artist:1T0dilXQ364ci4Sl22Kn9n"
+                      }
+                    ],
+                    "totalCount": 1
+                  },
+                  "description": "",
+                  "name": "Mercedes Hoe",
+                  "type": "Song"
+                },
+                "playability": {
+                  "playable": false,
+                  "reason": "COUNTRY_RESTRICTED"
+                },
+                "uri": "spotify:track:5QmQIngR2TeVqGzRAHxhfD",
+                "visualIdentityTrait": {
+                  "__typename": "VisualIdentityTrait",
+                  "sixteenByNineCoverImage": null,
+                  "squareCoverImage": {
+                    "extractedColorSet": {
+                      "encoreBaseSetTextColor": {
+                        "alpha": 255,
+                        "blue": 216,
+                        "green": 188,
+                        "red": 170
+                      },
+                      "highContrast": {
+                        "backgroundBase": {
+                          "alpha": 255,
+                          "blue": 104,
+                          "green": 80,
+                          "red": 64
+                        },
+                        "backgroundTintedBase": {
+                          "alpha": 255,
+                          "blue": 67,
+                          "green": 45,
+                          "red": 31
+                        },
+                        "textBase": {
+                          "alpha": 255,
+                          "blue": 255,
+                          "green": 255,
+                          "red": 255
+                        },
+                        "textBrightAccent": {
+                          "alpha": 255,
+                          "blue": 255,
+                          "green": 255,
+                          "red": 255
+                        },
+                        "textSubdued": {
+                          "alpha": 255,
+                          "blue": 235,
+                          "green": 207,
+                          "red": 188
+                        }
+                      },
+                      "higherContrast": {
+                        "backgroundBase": {
+                          "alpha": 255,
+                          "blue": 76,
+                          "green": 54,
+                          "red": 39
+                        },
+                        "backgroundTintedBase": {
+                          "alpha": 255,
+                          "blue": 111,
+                          "green": 87,
+                          "red": 71
+                        },
+                        "textBase": {
+                          "alpha": 255,
+                          "blue": 255,
+                          "green": 255,
+                          "red": 255
+                        },
+                        "textBrightAccent": {
+                          "alpha": 255,
+                          "blue": 96,
+                          "green": 215,
+                          "red": 30
+                        },
+                        "textSubdued": {
+                          "alpha": 255,
+                          "blue": 235,
+                          "green": 207,
+                          "red": 188
+                        }
+                      },
+                      "minContrast": {
+                        "backgroundBase": {
+                          "alpha": 255,
+                          "blue": 104,
+                          "green": 80,
+                          "red": 64
+                        },
+                        "backgroundTintedBase": {
+                          "alpha": 255,
+                          "blue": 67,
+                          "green": 45,
+                          "red": 31
+                        },
+                        "textBase": {
+                          "alpha": 255,
+                          "blue": 255,
+                          "green": 255,
+                          "red": 255
+                        },
+                        "textBrightAccent": {
+                          "alpha": 255,
+                          "blue": 255,
+                          "green": 255,
+                          "red": 255
+                        },
+                        "textSubdued": {
+                          "alpha": 255,
+                          "blue": 255,
+                          "green": 255,
+                          "red": 255
+                        }
+                      }
+                    },
+                    "image": {
+                      "data": {
+                        "__typename": "ImageV2",
+                        "sources": [
+                          {
+                            "imageFormat": "WEBP",
+                            "maxHeight": 640,
+                            "maxWidth": 640,
+                            "url": "https://image-cdn-fa.spotifycdn.com/image/ab67616d000075a0abbaaac42a901192d5789a1b"
+                          },
+                          {
+                            "imageFormat": "WEBP",
+                            "maxHeight": 64,
+                            "maxWidth": 64,
+                            "url": "https://image-cdn-fa.spotifycdn.com/image/ab67616d000090d5abbaaac42a901192d5789a1b"
+                          },
+                          {
+                            "imageFormat": "WEBP",
+                            "maxHeight": 300,
+                            "maxWidth": 300,
+                            "url": "https://image-cdn-fa.spotifycdn.com/image/ab67616d0000ab87abbaaac42a901192d5789a1b"
+                          }
+                        ]
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            "uid": "ed350800a1ccda16"
+          },
+          {
+            "addedAt": {
+              "isoString": "2023-03-10T17:46:32Z"
+            },
+            "addedBy": {
+              "data": {
+                "__typename": "User",
+                "avatar": null,
+                "name": "test-user",
+                "socialHandle": null,
+                "uri": "spotify:user:test-user",
+                "username": "test-user"
+              }
+            },
+            "attributes": [],
+            "itemV2": {
+              "__typename": "LocalTrackResponseWrapper",
+              "data": {
+                "__typename": "LocalTrack",
+                "albumName": "4",
+                "artistName": "Juice WRLD",
+                "localTrackDuration": {
+                  "totalMilliseconds": 140000
+                },
+                "name": "No Hook",
+                "uri": "spotify:local:Juice+WRLD:4:No+Hook:140"
+              }
+            },
+            "itemV3": {
+              "__typename": "LocalTrackResponseWrapper"
+            },
+            "uid": "c48f22c3aee2f369"
+          },
+          {
+            "addedAt": {
+              "isoString": "2026-11-06T20:57:10Z"
+            },
+            "addedBy": {
+              "data": {
+                "__typename": "User",
+                "avatar": null,
+                "name": "test-user",
+                "socialHandle": null,
+                "uri": "spotify:user:test-user",
+                "username": "test-user"
+              }
+            },
+            "attributes": [],
+            "itemV2": {
+              "__typename": "EpisodeOrChapterResponseWrapper",
+              "data": {
+                "__typename": "RestrictedContent"
+              }
+            },
+            "itemV3": {
+              "__typename": "EntityResponseWrapper",
+              "data": {
+                "__typename": "Entity",
+                "consumptionExperienceTrait": {
+                  "__typename": "RestrictedContentError"
+                },
+                "contentExperienceTrait": {
+                  "__typename": "ContentExperienceTrait",
+                  "contentExperience": "CONTENT_EXPERIENCE_TALK"
+                },
+                "entityTypeTrait": {
+                  "__typename": "NotFound"
+                },
+                "identityTrait": {
+                  "__typename": "RestrictedContentError"
+                },
+                "playability": {},
+                "uri": "spotify:episode:3AwDa1NAUzjdZp6LooddYA",
+                "visualIdentityTrait": {
+                  "__typename": "RestrictedContentError"
+                }
+              }
+            },
+            "uid": "2023a1484b56dc05"
+          },
+          {
+            "addedAt": {
+              "isoString": "2023-03-10T17:46:39Z"
+            },
+            "addedBy": {
+              "data": {
+                "__typename": "User",
+                "avatar": null,
+                "name": "test-user",
+                "socialHandle": null,
+                "uri": "spotify:user:test-user",
+                "username": "test-user"
+              }
+            },
+            "attributes": [],
+            "itemV2": {
+              "__typename": "TrackResponseWrapper",
+              "data": {
+                "__typename": "Track",
+                "albumOfTrack": {
+                  "artists": {
+                    "items": [
+                      {
+                        "profile": {
+                          "name": "Juice WRLD"
+                        },
+                        "uri": "spotify:artist:4MCBfE4596Uoi2O4DtmEMz"
+                      }
+                    ]
+                  },
+                  "coverArt": {
+                    "sources": [
+                      {
+                        "height": 300,
+                        "url": "https://i.scdn.co/image/ab67616d00001e02f7db43292a6a99b21b51d5b4",
+                        "width": 300
+                      },
+                      {
+                        "height": 64,
+                        "url": "https://i.scdn.co/image/ab67616d00004851f7db43292a6a99b21b51d5b4",
+                        "width": 64
+                      },
+                      {
+                        "height": 640,
+                        "url": "https://i.scdn.co/image/ab67616d0000b273f7db43292a6a99b21b51d5b4",
+                        "width": 640
+                      }
+                    ]
+                  },
+                  "date": {
+                    "isoString": "2018-12-10T00:00:00Z",
+                    "precision": "DAY"
+                  },
+                  "name": "Goodbye & Good Riddance",
+                  "uri": "spotify:album:6tkjU4Umpo79wwkgPMV3nZ"
+                },
+                "artists": {
+                  "items": [
+                    {
+                      "profile": {
+                        "name": "Juice WRLD"
+                      },
+                      "uri": "spotify:artist:4MCBfE4596Uoi2O4DtmEMz"
+                    }
+                  ]
+                },
+                "associationsV3": {
+                  "audioAssociations": {
+                    "__typename": "TrackAudioAssociationPage",
+                    "items": []
+                  },
+                  "videoAssociations": {
+                    "totalCount": 0
+                  }
+                },
+                "contentRating": {
+                  "label": "EXPLICIT"
+                },
+                "discNumber": 1,
+                "trackDuration": {
+                  "totalMilliseconds": 74590
+                },
+                "mediaType": "AUDIO",
+                "name": "Karma - Skit",
+                "playability": {
+                  "playable": true,
+                  "reason": "PLAYABLE"
+                },
+                "playcount": "51806475",
+                "playlistAudioAttributes": {
+                  "bpm": 114.42400360107422,
+                  "key": {
+                    "camelotKey": {
+                      "color": "#89e3f9",
+                      "value": "11A"
+                    },
+                    "key": "F#",
+                    "mode": "MODE_MINOR"
+                  }
+                },
+                "trackNumber": 17,
+                "uri": "spotify:track:4TlZtoFcV9fKSxs3RVy9Td"
+              }
+            },
+            "itemV3": {
+              "__typename": "EntityResponseWrapper",
+              "data": {
+                "__typename": "Entity",
+                "consumptionExperienceTrait": {
+                  "__typename": "ConsumptionExperienceTrait",
+                  "contentRatings": [
+                    "CONTENT_RATING_EXPLICIT"
+                  ],
+                  "duration": {
+                    "nanoSeconds": 590000000,
+                    "seconds": 74
+                  },
+                  "formats": [
+                    "FORMAT_AUDIO",
+                    "FORMAT_LOSSLESS"
+                  ]
+                },
+                "contentExperienceTrait": {
+                  "__typename": "ContentExperienceTrait",
+                  "contentExperience": "CONTENT_EXPERIENCE_MUSIC"
+                },
+                "entityTypeTrait": {
+                  "__typename": "EntityTypeTrait",
+                  "type": "ENTITY_TYPE_TRACK"
+                },
+                "identityTrait": {
+                  "__typename": "IdentityTrait",
+                  "contentHierarchyParent": {
+                    "__typename": "Entity",
+                    "identityTrait": {
+                      "__typename": "IdentityTrait",
+                      "name": "Goodbye & Good Riddance"
+                    },
+                    "publishingMetadataTrait": {
+                      "__typename": "PublishingMetadataTrait",
+                      "firstPublishedAt": {
+                        "isoString": "2018-12-10",
+                        "precision": "DAY"
+                      }
+                    },
+                    "uri": "spotify:album:6tkjU4Umpo79wwkgPMV3nZ"
+                  },
+                  "contributors": {
+                    "items": [
+                      {
+                        "name": "Juice WRLD",
+                        "uri": "spotify:artist:4MCBfE4596Uoi2O4DtmEMz"
+                      }
+                    ],
+                    "totalCount": 1
+                  },
+                  "description": "",
+                  "name": "Karma - Skit",
+                  "type": "Song"
+                },
+                "playability": {
+                  "playable": true,
+                  "reason": "PLAYABLE"
+                },
+                "uri": "spotify:track:4TlZtoFcV9fKSxs3RVy9Td",
+                "visualIdentityTrait": {
+                  "__typename": "VisualIdentityTrait",
+                  "sixteenByNineCoverImage": null,
+                  "squareCoverImage": {
+                    "extractedColorSet": {
+                      "encoreBaseSetTextColor": {
+                        "alpha": 255,
+                        "blue": 248,
+                        "green": 197,
+                        "red": 96
+                      },
+                      "highContrast": {
+                        "backgroundBase": {
+                          "alpha": 255,
+                          "blue": 129,
+                          "green": 87,
+                          "red": 0
+                        },
+                        "backgroundTintedBase": {
+                          "alpha": 255,
+                          "blue": 90,
+                          "green": 51,
+                          "red": 0
+                        },
+                        "textBase": {
+                          "alpha": 255,
+                          "blue": 255,
+                          "green": 255,
+                          "red": 255
+                        },
+                        "textBrightAccent": {
+                          "alpha": 255,
+                          "blue": 255,
+                          "green": 255,
+                          "red": 255
+                        },
+                        "textSubdued": {
+                          "alpha": 255,
+                          "blue": 255,
+                          "green": 215,
+                          "red": 134
+                        }
+                      },
+                      "higherContrast": {
+                        "backgroundBase": {
+                          "alpha": 255,
+                          "blue": 93,
+                          "green": 53,
+                          "red": 0
+                        },
+                        "backgroundTintedBase": {
+                          "alpha": 255,
+                          "blue": 131,
+                          "green": 88,
+                          "red": 41
+                        },
+                        "textBase": {
+                          "alpha": 255,
+                          "blue": 255,
+                          "green": 255,
+                          "red": 255
+                        },
+                        "textBrightAccent": {
+                          "alpha": 255,
+                          "blue": 96,
+                          "green": 215,
+                          "red": 30
+                        },
+                        "textSubdued": {
+                          "alpha": 255,
+                          "blue": 255,
+                          "green": 215,
+                          "red": 134
+                        }
+                      },
+                      "minContrast": {
+                        "backgroundBase": {
+                          "alpha": 255,
+                          "blue": 192,
+                          "green": 144,
+                          "red": 32
+                        },
+                        "backgroundTintedBase": {
+                          "alpha": 255,
+                          "blue": 163,
+                          "green": 116,
+                          "red": 0
+                        },
+                        "textBase": {
+                          "alpha": 255,
+                          "blue": 255,
+                          "green": 255,
+                          "red": 255
+                        },
+                        "textBrightAccent": {
+                          "alpha": 255,
+                          "blue": 255,
+                          "green": 255,
+                          "red": 255
+                        },
+                        "textSubdued": {
+                          "alpha": 255,
+                          "blue": 255,
+                          "green": 255,
+                          "red": 255
+                        }
+                      }
+                    },
+                    "image": {
+                      "data": {
+                        "__typename": "ImageV2",
+                        "sources": [
+                          {
+                            "imageFormat": "WEBP",
+                            "maxHeight": 640,
+                            "maxWidth": 640,
+                            "url": "https://image-cdn-ak.spotifycdn.com/image/ab67616d000075a0f7db43292a6a99b21b51d5b4"
+                          },
+                          {
+                            "imageFormat": "WEBP",
+                            "maxHeight": 64,
+                            "maxWidth": 64,
+                            "url": "https://image-cdn-ak.spotifycdn.com/image/ab67616d000090d5f7db43292a6a99b21b51d5b4"
+                          },
+                          {
+                            "imageFormat": "WEBP",
+                            "maxHeight": 300,
+                            "maxWidth": 300,
+                            "url": "https://image-cdn-ak.spotifycdn.com/image/ab67616d0000ab87f7db43292a6a99b21b51d5b4"
+                          }
+                        ]
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            "uid": "21519bd1493296e6"
+          },
+          {
+            "addedAt": {
+              "isoString": "2026-11-02T19:30:41Z"
+            },
+            "addedBy": {
+              "data": {
+                "__typename": "User",
+                "avatar": null,
+                "name": "test-user",
+                "socialHandle": null,
+                "uri": "spotify:user:test-user",
+                "username": "test-user"
+              }
+            },
+            "attributes": [],
+            "itemV2": {
+              "__typename": "EpisodeOrChapterResponseWrapper",
+              "data": {
+                "__typename": "Episode",
+                "contentRating": {
+                  "label": "NONE"
+                },
+                "coverArt": {
+                  "sources": [
+                    {
+                      "height": 64,
+                      "url": "https://i.scdn.co/image/test-image",
+                      "width": 64
+                    },
+                    {
+                      "height": 300,
+                      "url": "https://i.scdn.co/image/test-image",
+                      "width": 300
+                    },
+                    {
+                      "height": 640,
+                      "url": "https://i.scdn.co/image/test-image",
+                      "width": 640
+                    }
+                  ]
+                },
+                "description": "test-description",
+                "episodeDuration": {
+                  "totalMilliseconds": 111409
+                },
+                "gatedEntityRelations": [],
+                "language": {
+                  "code": "pt"
+                },
+                "mediaTypes": [
+                  "AUDIO"
+                ],
+                "name": "test-episode",
+                "playability": {
+                  "playable": true,
+                  "reason": "PLAYABLE"
+                },
+                "playedState": {
+                  "playPositionMilliseconds": 0,
+                  "state": "NOT_STARTED"
+                },
+                "podcastV2": {
+                  "data": {
+                    "__typename": "Podcast",
+                    "contentRatingV2": {
+                      "labels": [
+                        "NOT_FOR_CHILDREN"
+                      ]
+                    },
+                    "coverArt": {
+                      "sources": [
+                        {
+                          "height": 64,
+                          "url": "https://i.scdn.co/image/test-image",
+                          "width": 64
+                        },
+                        {
+                          "height": 300,
+                          "url": "https://i.scdn.co/image/test-image",
+                          "width": 300
+                        },
+                        {
+                          "height": 640,
+                          "url": "https://i.scdn.co/image/test-image",
+                          "width": 640
+                        }
+                      ]
+                    },
+                    "mediaType": "AUDIO",
+                    "name": "test-show",
+                    "publisher": {
+                      "name": "test-publisher"
+                    },
+                    "uri": "spotify:show:0000000000000000000000"
+                  }
+                },
+                "releaseDate": {
+                  "isoString": "2025-12-09T18:35:00Z",
+                  "precision": "MINUTE"
+                },
+                "restrictions": {
+                  "paywallContent": false
+                },
+                "uri": "spotify:episode:0000000000000000000000",
+                "visualIdentity": {
+                  "sixteenByNineCoverImage": null,
+                  "squareCoverImage": {
+                    "__typename": "VisualIdentityImage",
+                    "extractedColorSet": {
+                      "encoreBaseSetTextColor": {
+                        "alpha": 255,
+                        "blue": 234,
+                        "green": 188,
+                        "red": 160
+                      },
+                      "highContrast": {
+                        "backgroundBase": {
+                          "alpha": 255,
+                          "blue": 120,
+                          "green": 80,
+                          "red": 56
+                        },
+                        "backgroundTintedBase": {
+                          "alpha": 255,
+                          "blue": 82,
+                          "green": 45,
+                          "red": 23
+                        },
+                        "textBase": {
+                          "alpha": 255,
+                          "blue": 255,
+                          "green": 255,
+                          "red": 255
+                        },
+                        "textBrightAccent": {
+                          "alpha": 255,
+                          "blue": 255,
+                          "green": 255,
+                          "red": 255
+                        },
+                        "textSubdued": {
+                          "alpha": 255,
+                          "blue": 254,
+                          "green": 207,
+                          "red": 178
+                        }
+                      },
+                      "higherContrast": {
+                        "backgroundBase": {
+                          "alpha": 255,
+                          "blue": 90,
+                          "green": 52,
+                          "red": 30
+                        },
+                        "backgroundTintedBase": {
+                          "alpha": 255,
+                          "blue": 127,
+                          "green": 86,
+                          "red": 62
+                        },
+                        "textBase": {
+                          "alpha": 255,
+                          "blue": 255,
+                          "green": 255,
+                          "red": 255
+                        },
+                        "textBrightAccent": {
+                          "alpha": 255,
+                          "blue": 96,
+                          "green": 215,
+                          "red": 30
+                        },
+                        "textSubdued": {
+                          "alpha": 255,
+                          "blue": 254,
+                          "green": 207,
+                          "red": 178
+                        }
+                      },
+                      "minContrast": {
+                        "backgroundBase": {
+                          "alpha": 255,
+                          "blue": 120,
+                          "green": 80,
+                          "red": 56
+                        },
+                        "backgroundTintedBase": {
+                          "alpha": 255,
+                          "blue": 82,
+                          "green": 45,
+                          "red": 23
+                        },
+                        "textBase": {
+                          "alpha": 255,
+                          "blue": 255,
+                          "green": 255,
+                          "red": 255
+                        },
+                        "textBrightAccent": {
+                          "alpha": 255,
+                          "blue": 255,
+                          "green": 255,
+                          "red": 255
+                        },
+                        "textSubdued": {
+                          "alpha": 255,
+                          "blue": 255,
+                          "green": 255,
+                          "red": 255
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            "uid": "000e67ba52cf1f97"
+          },
+          {
+            "addedAt": {
+              "isoString": "2026-06-21T22:29:06Z"
+            },
+            "addedBy": {
+              "data": {
+                "__typename": "User",
+                "avatar": null,
+                "name": "test-user",
+                "socialHandle": null,
+                "uri": "spotify:user:test-user",
+                "username": "test-user"
+              }
+            },
+            "attributes": [],
+            "itemV2": {
+              "__typename": "EpisodeOrChapterResponseWrapper",
+              "data": {
+                "__typename": "NotFound"
+              }
+            },
+            "itemV3": {
+              "__typename": "EntityResponseWrapper",
+              "data": {
+                "__typename": "Entity",
+                "consumptionExperienceTrait": {
+                  "__typename": "NotFound"
+                },
+                "contentExperienceTrait": {
+                  "__typename": "ContentExperienceTrait",
+                  "contentExperience": "CONTENT_EXPERIENCE_TALK"
+                },
+                "entityTypeTrait": {
+                  "__typename": "NotFound"
+                },
+                "identityTrait": {
+                  "__typename": "NotFound"
+                },
+                "playability": {},
+                "uri": "spotify:episode:7MHjzyDEQnoZLFDZWSDm5P",
+                "visualIdentityTrait": {
+                  "__typename": "NotFound"
+                }
+              }
+            },
+            "uid": "a7b303d64b0a1a03"
+          },
+          {
+            "addedAt": {
+              "isoString": "2023-03-10T17:46:45Z"
+            },
+            "addedBy": {
+              "data": {
+                "__typename": "User",
+                "avatar": null,
+                "name": "test-user",
+                "socialHandle": null,
+                "uri": "spotify:user:test-user",
+                "username": "test-user"
+              }
+            },
+            "attributes": [],
+            "itemV2": {
+              "__typename": "TrackResponseWrapper",
+              "data": {
+                "__typename": "Track",
+                "albumOfTrack": {
+                  "artists": {
+                    "items": [
+                      {
+                        "profile": {
+                          "name": "Juice WRLD"
+                        },
+                        "uri": "spotify:artist:4MCBfE4596Uoi2O4DtmEMz"
+                      }
+                    ]
+                  },
+                  "coverArt": {
+                    "sources": [
+                      {
+                        "height": 300,
+                        "url": "https://i.scdn.co/image/ab67616d00001e02af149eb4002f65f83afc63c4",
+                        "width": 300
+                      },
+                      {
+                        "height": 64,
+                        "url": "https://i.scdn.co/image/ab67616d00004851af149eb4002f65f83afc63c4",
+                        "width": 64
+                      },
+                      {
+                        "height": 640,
+                        "url": "https://i.scdn.co/image/ab67616d0000b273af149eb4002f65f83afc63c4",
+                        "width": 640
+                      }
+                    ]
+                  },
+                  "date": {
+                    "isoString": "2019-03-08T00:00:00Z",
+                    "precision": "DAY"
+                  },
+                  "name": "Death Race For Love",
+                  "uri": "spotify:album:1GYVNOzwhx1nMcIJDogSNp"
+                },
+                "artists": {
+                  "items": [
+                    {
+                      "profile": {
+                        "name": "Juice WRLD"
+                      },
+                      "uri": "spotify:artist:4MCBfE4596Uoi2O4DtmEMz"
+                    }
+                  ]
+                },
+                "associationsV3": {
+                  "audioAssociations": {
+                    "__typename": "TrackAudioAssociationPage",
+                    "items": []
+                  },
+                  "videoAssociations": {
+                    "totalCount": 0
+                  }
+                },
+                "contentRating": {
+                  "label": "EXPLICIT"
+                },
+                "discNumber": 1,
+                "trackDuration": {
+                  "totalMilliseconds": 156620
+                },
+                "mediaType": "AUDIO",
+                "name": "Out My Way",
+                "playability": {
+                  "playable": true,
+                  "reason": "PLAYABLE"
+                },
+                "playcount": "97269070",
+                "playlistAudioAttributes": {
+                  "bpm": 164.1439971923828,
+                  "key": {
+                    "camelotKey": {
+                      "color": "#ff80b4",
+                      "value": "7B"
+                    },
+                    "key": "F",
+                    "mode": "MODE_MAJOR"
+                  }
+                },
+                "trackNumber": 15,
+                "uri": "spotify:track:0baYVkFX4vIXXmIuHRWXDN"
+              }
+            },
+            "itemV3": {
+              "__typename": "EntityResponseWrapper",
+              "data": {
+                "__typename": "Entity",
+                "consumptionExperienceTrait": {
+                  "__typename": "ConsumptionExperienceTrait",
+                  "contentRatings": [
+                    "CONTENT_RATING_EXPLICIT"
+                  ],
+                  "duration": {
+                    "nanoSeconds": 620000000,
+                    "seconds": 156
+                  },
+                  "formats": [
+                    "FORMAT_AUDIO",
+                    "FORMAT_LOSSLESS"
+                  ]
+                },
+                "contentExperienceTrait": {
+                  "__typename": "ContentExperienceTrait",
+                  "contentExperience": "CONTENT_EXPERIENCE_MUSIC"
+                },
+                "entityTypeTrait": {
+                  "__typename": "EntityTypeTrait",
+                  "type": "ENTITY_TYPE_TRACK"
+                },
+                "identityTrait": {
+                  "__typename": "IdentityTrait",
+                  "contentHierarchyParent": {
+                    "__typename": "Entity",
+                    "identityTrait": {
+                      "__typename": "IdentityTrait",
+                      "name": "Death Race For Love"
+                    },
+                    "publishingMetadataTrait": {
+                      "__typename": "PublishingMetadataTrait",
+                      "firstPublishedAt": {
+                        "isoString": "2019-03-08",
+                        "precision": "DAY"
+                      }
+                    },
+                    "uri": "spotify:album:1GYVNOzwhx1nMcIJDogSNp"
+                  },
+                  "contributors": {
+                    "items": [
+                      {
+                        "name": "Juice WRLD",
+                        "uri": "spotify:artist:4MCBfE4596Uoi2O4DtmEMz"
+                      }
+                    ],
+                    "totalCount": 1
+                  },
+                  "description": "",
+                  "name": "Out My Way",
+                  "type": "Song"
+                },
+                "playability": {
+                  "playable": true,
+                  "reason": "PLAYABLE"
+                },
+                "uri": "spotify:track:0baYVkFX4vIXXmIuHRWXDN",
+                "visualIdentityTrait": {
+                  "__typename": "VisualIdentityTrait",
+                  "sixteenByNineCoverImage": null,
+                  "squareCoverImage": {
+                    "extractedColorSet": {
+                      "encoreBaseSetTextColor": {
+                        "alpha": 255,
+                        "blue": 253,
+                        "green": 152,
+                        "red": 246
+                      },
+                      "highContrast": {
+                        "backgroundBase": {
+                          "alpha": 255,
+                          "blue": 138,
+                          "green": 42,
+                          "red": 130
+                        },
+                        "backgroundTintedBase": {
+                          "alpha": 255,
+                          "blue": 92,
+                          "green": 0,
+                          "red": 84
+                        },
+                        "textBase": {
+                          "alpha": 255,
+                          "blue": 255,
+                          "green": 255,
+                          "red": 255
+                        },
+                        "textBrightAccent": {
+                          "alpha": 255,
+                          "blue": 255,
+                          "green": 255,
+                          "red": 255
+                        },
+                        "textSubdued": {
+                          "alpha": 255,
+                          "blue": 246,
+                          "green": 187,
+                          "red": 242
+                        }
+                      },
+                      "higherContrast": {
+                        "backgroundBase": {
+                          "alpha": 255,
+                          "blue": 96,
+                          "green": 0,
+                          "red": 88
+                        },
+                        "backgroundTintedBase": {
+                          "alpha": 255,
+                          "blue": 138,
+                          "green": 51,
+                          "red": 129
+                        },
+                        "textBase": {
+                          "alpha": 255,
+                          "blue": 255,
+                          "green": 255,
+                          "red": 255
+                        },
+                        "textBrightAccent": {
+                          "alpha": 255,
+                          "blue": 96,
+                          "green": 215,
+                          "red": 30
+                        },
+                        "textSubdued": {
+                          "alpha": 255,
+                          "blue": 246,
+                          "green": 187,
+                          "red": 242
+                        }
+                      },
+                      "minContrast": {
+                        "backgroundBase": {
+                          "alpha": 255,
+                          "blue": 144,
+                          "green": 48,
+                          "red": 136
+                        },
+                        "backgroundTintedBase": {
+                          "alpha": 255,
+                          "blue": 102,
+                          "green": 0,
+                          "red": 94
+                        },
+                        "textBase": {
+                          "alpha": 255,
+                          "blue": 255,
+                          "green": 255,
+                          "red": 255
+                        },
+                        "textBrightAccent": {
+                          "alpha": 255,
+                          "blue": 255,
+                          "green": 255,
+                          "red": 255
+                        },
+                        "textSubdued": {
+                          "alpha": 255,
+                          "blue": 255,
+                          "green": 255,
+                          "red": 255
+                        }
+                      }
+                    },
+                    "image": {
+                      "data": {
+                        "__typename": "ImageV2",
+                        "sources": [
+                          {
+                            "imageFormat": "WEBP",
+                            "maxHeight": 640,
+                            "maxWidth": 640,
+                            "url": "https://image-cdn-fa.spotifycdn.com/image/ab67616d000075a0af149eb4002f65f83afc63c4"
+                          },
+                          {
+                            "imageFormat": "WEBP",
+                            "maxHeight": 64,
+                            "maxWidth": 64,
+                            "url": "https://image-cdn-fa.spotifycdn.com/image/ab67616d000090d5af149eb4002f65f83afc63c4"
+                          },
+                          {
+                            "imageFormat": "WEBP",
+                            "maxHeight": 300,
+                            "maxWidth": 300,
+                            "url": "https://image-cdn-fa.spotifycdn.com/image/ab67616d0000ab87af149eb4002f65f83afc63c4"
+                          }
+                        ]
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            "uid": "3c5b2602213c13bc"
+          }
+        ],
+        "pagingInfo": {
+          "limit": 5,
+          "offset": 69
+        },
+        "totalCount": 916
+      }
+    }
+  }
+}

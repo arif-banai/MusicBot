@@ -16,13 +16,17 @@
 package com.jagrosh.jmusicbot.audio;
 
 import com.fasterxml.jackson.annotation.JsonCreator;
+import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
+import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.jagrosh.jdautilities.command.CommandEvent;
+import com.jagrosh.jmusicbot.audio.spotify.SpotifyOrigin;
 import com.jagrosh.jmusicbot.utils.TimeUtil;
 import com.sedmelluq.discord.lavaplayer.track.AudioTrack;
 import net.dv8tion.jda.api.entities.User;
+import org.jetbrains.annotations.Nullable;
 
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -31,6 +35,8 @@ import java.util.regex.Pattern;
  *
  * @author John Grosh (john.a.grosh@gmail.com)
  */
+// Unknown fields (such as the derived "owner" that toString() writes) are ignored when reading.
+@JsonIgnoreProperties(ignoreUnknown = true)
 public class RequestMetadata
 {
     private static final ObjectMapper objectMapper = new ObjectMapper();
@@ -40,16 +46,30 @@ public class RequestMetadata
     public final UserInfo user;
     public final RequestInfo requestInfo;
     public final long channelId;
+    /**
+     * The Spotify song this track plays for, when it is the YouTube video picked for a queued
+     * Spotify song; otherwise {@code null}. Optional in JSON: data without it loads as {@code null}.
+     */
+    @Nullable
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    public final SpotifyOrigin spotify;
     
     @JsonCreator
     public RequestMetadata(
         @JsonProperty("user") UserInfo user,
         @JsonProperty("requestInfo") RequestInfo requestInfo,
-        @JsonProperty("channelId") Long channelId)
+        @JsonProperty("channelId") Long channelId,
+        @JsonProperty("spotify") @Nullable SpotifyOrigin spotify)
     {
         this.user = user;
         this.requestInfo = requestInfo;
         this.channelId = channelId != null ? channelId : 0L;
+        this.spotify = spotify;
+    }
+
+    public RequestMetadata(UserInfo user, RequestInfo requestInfo, Long channelId)
+    {
+        this(user, requestInfo, channelId, null);
     }
     
     public RequestMetadata(User user, RequestInfo requestInfo, long channelId)
@@ -59,6 +79,7 @@ public class RequestMetadata
             : new UserInfo(user.getIdLong(), user.getName(), user.getDiscriminator(), user.getEffectiveAvatarUrl());
         this.requestInfo = requestInfo;
         this.channelId = channelId;
+        this.spotify = null;
     }
 
     public RequestMetadata(User user, RequestInfo requestInfo)
@@ -66,6 +87,15 @@ public class RequestMetadata
         this(user, requestInfo, 0L);
     }
     
+    /**
+     * @param origin the Spotify song the track plays for
+     * @return a copy of this metadata (same requester, request and channel) that carries {@code origin}
+     */
+    public RequestMetadata withSpotify(@Nullable SpotifyOrigin origin)
+    {
+        return new RequestMetadata(user, requestInfo, channelId, origin);
+    }
+
     public long getOwner()
     {
         return user == null ? 0L : user.id;

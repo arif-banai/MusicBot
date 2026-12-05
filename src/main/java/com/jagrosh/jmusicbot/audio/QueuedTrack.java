@@ -35,7 +35,8 @@ public class QueuedTrack implements Queueable
         this.track.setUserData(rm == null ? RequestMetadata.EMPTY : rm);
 
         this.requestMetadata = rm;
-        if (this.track.isSeekable() && rm != null)
+        // requestInfo is null for a pick made for a Spotify song with no request (default playlist)
+        if (this.track.isSeekable() && rm != null && rm.requestInfo != null)
             track.setPosition(rm.requestInfo.startTimestamp);
     }
     
@@ -59,10 +60,10 @@ public class QueuedTrack implements Queueable
     public String toString() 
     {
         String entry = "`[" + TimeUtil.formatTime(track.getDuration()) + "]` ";
-        var trackInfo = track.getInfo();
+        String url = FormatUtil.getTrackUrl(track);
         String title = FormatUtil.getTrackTitle(track);
         String safeTitle = FormatUtil.filter(title == null ? "" : title);
-        entry = entry + (trackInfo.uri.startsWith("http") ? "[**" + safeTitle + "**](" + trackInfo.uri + ")" : "**" + safeTitle + "**");
+        entry = entry + (url != null && url.startsWith("http") ? "[**" + safeTitle + "**](" + url + ")" : "**" + safeTitle + "**");
         return entry + " - <@" + track.getUserData(RequestMetadata.class).getOwner() + ">";
     }
 }

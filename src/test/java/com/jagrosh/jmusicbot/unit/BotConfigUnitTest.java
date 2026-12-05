@@ -871,6 +871,30 @@ class BotConfigUnitTest extends BaseConfigTest {
     }
     
     @Nested
+    @DisplayName("Spotify Config Tests")
+    class SpotifyConfigTests {
+
+        @Test
+        @DisplayName("isSpotifyEnabled() returns false when the spotify block is missing")
+        void isSpotifyEnabledReturnsFalseWhenBlockMissing() throws IOException {
+            String configContent = """
+                meta {
+                  configVersion = 1
+                }
+                discord.token = test_token
+                discord.owner = 123456789
+                """;
+            Path configFile = createTempConfigFile(configContent);
+            setConfigFileProperty(configFile);
+
+            BotConfig config = new BotConfig(mockUserInteraction);
+            config.load();
+
+            assertFalse(config.isSpotifyEnabled());
+        }
+    }
+
+    @Nested
     @DisplayName("Status and Game Tests")
     class StatusAndGameTests {
         

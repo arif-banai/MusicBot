@@ -39,6 +39,12 @@ for SoundCloud.
 A video with several parts (分P) always plays exactly one part: the one named by `?p=` in the link, or part 1 when
 the link doesn't say. It is never expanded into the whole queue.
 
+### Spotify
+
+The bot can't stream audio from Spotify, so a Spotify track, album or playlist link works differently from the
+sources above: the bot reads the song list from Spotify, then plays each song from YouTube. It's off by default;
+see [Spotify links](spotify.md) for how to turn it on and how song matching works.
+
 ### Turning sources off
 
 Each source can be turned off in `config.txt`, for example to stop people playing files from the bot's computer:

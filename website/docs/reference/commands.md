@@ -95,6 +95,8 @@ when that's the case.
 | `setstatus` | — | Sets online, idle, do not disturb or invisible. | — |
 | `debug` | — | Shows debug information to paste into a bug report. | — |
 | `shutdown` | — | Shuts the bot down safely. | — |
+| — | `/spotify` | Spotify login commands. Registered only when `playback.spotify.enabled` and `playback.spotify.login` are both on. Hidden from regular members by Discord's default command permissions, and the bot checks you're the owner too. | — |
+| — | `/spotify login` | Opens a popup form to log the bot into Spotify with the `sp_dc` cookie. See [Spotify links](../features/spotify.md#logging-in). | — |
 | `eval` | — | Runs code as the bot. Off unless `dangerous.eval = true`; see the warning below. | — |
 
 !!! danger "Leave `eval` off"

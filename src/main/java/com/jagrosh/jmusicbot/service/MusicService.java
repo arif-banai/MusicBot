@@ -420,6 +420,7 @@ public class MusicService
 
         AudioHandler handler = getHandler(guild);
         int s = handler.getQueue().shuffle(startIndex);
+        handler.onQueueChanged();
         output.replySuccess("Shuffled " + s + " tracks!");
     }
 
@@ -436,6 +437,7 @@ public class MusicService
 
         AudioHandler handler = getHandler(guild);
         int shuffled = handler.getQueue().shuffle(userId);
+        handler.onQueueChanged();
 
         LOG.info("User tracks shuffled: guild={}, userId={}, count={}", guild.getId(), userId, shuffled);
 
@@ -945,11 +947,13 @@ public class MusicService
         if (qt.getIdentifier() == member.getIdLong())
         {
             handler.getQueue().remove(position - 1);
+            handler.onQueueChanged();
             output.replySuccess("Removed **" + FormatUtil.getTrackTitle(qt.getTrack()) + "** from the queue");
         }
         else if (isDJ)
         {
             handler.getQueue().remove(position - 1);
+            handler.onQueueChanged();
             User u = null;
             try
             {
@@ -974,6 +978,7 @@ public class MusicService
             return;
 
         int count = handler.getQueue().removeAll(member.getIdLong());
+        handler.onQueueChanged();
         if (count == 0)
         {
             output.replyWarning("You don't have any songs in the queue!");
@@ -997,6 +1002,7 @@ public class MusicService
 
         AudioHandler handler = getHandler(guild);
         int count = handler.getQueue().removeAll(userId);
+        handler.onQueueChanged();
 
         LOG.info("Removed {} tracks by user: guild={}, userId={}", count, guild.getId(), userId);
 
@@ -1041,6 +1047,7 @@ public class MusicService
         }
 
         QueuedTrack track = queue.moveItem(from - 1, to - 1);
+        handler.onQueueChanged();
         String trackTitle = FormatUtil.getTrackTitle(track.getTrack());
         output.replySuccess("Moved **" + trackTitle + "** from position `" + from + "` to `" + to + "`.");
     }
@@ -1127,6 +1134,7 @@ public class MusicService
         }
 
         QueuedTrack track = queue.moveItem(from - 1, to - 1);
+        handler.onQueueChanged();
         String title = FormatUtil.getTrackTitle(track.getTrack());
 
         LOG.info("Track moved: guild={}, track=\"{}\", from={}, to={}",
@@ -1385,7 +1393,7 @@ public class MusicService
 
         RequestMetadata rm = new RequestMetadata(member.getUser(),
                 new RequestMetadata.RequestInfo(qt.getTrack().getInfo().uri, qt.getTrack().getInfo().uri),
-                channel.getIdLong());
+                channel.getIdLong()).withSpotify(FormatUtil.spotifyOrigin(qt.getTrack()));
         QueuedTrack newQt = new QueuedTrack(track, rm);
         handler.setLastReason(member.getUser().getName() + " added from history.");
         int rawPosition = handler.addTrack(newQt);
@@ -1446,7 +1454,7 @@ public class MusicService
 
             RequestMetadata rm = new RequestMetadata(member.getUser(),
                     new RequestMetadata.RequestInfo(qt.getTrack().getInfo().uri, qt.getTrack().getInfo().uri),
-                    channel.getIdLong());
+                    channel.getIdLong()).withSpotify(FormatUtil.spotifyOrigin(qt.getTrack()));
             QueuedTrack newQt = new QueuedTrack(track, rm);
             handler.addTrack(newQt);
             added++;
@@ -1516,7 +1524,7 @@ public class MusicService
 
         RequestMetadata rm = new RequestMetadata(member.getUser(),
                 new RequestMetadata.RequestInfo(qt.getTrack().getInfo().uri, qt.getTrack().getInfo().uri),
-                channel.getIdLong());
+                channel.getIdLong()).withSpotify(FormatUtil.spotifyOrigin(qt.getTrack()));
         QueuedTrack newQt = new QueuedTrack(track, rm);
         handler.setLastReason(member.getUser().getName() + " playing from history.");
         // "Play now" is about to replace the current track outside of a full stop: cancel any

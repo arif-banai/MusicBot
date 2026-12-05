@@ -15,6 +15,8 @@
  */
 package com.jagrosh.jmusicbot.audio;
 
+import com.jagrosh.jmusicbot.audio.spotify.SpotifyAudioTrack;
+import com.jagrosh.jmusicbot.audio.spotify.SpotifyPlayback;
 import com.jagrosh.jmusicbot.playlist.PlaylistLoader.Playlist;
 import com.jagrosh.jmusicbot.queue.AbstractQueue;
 import com.jagrosh.jmusicbot.settings.QueueType;
@@ -45,6 +47,7 @@ import java.nio.ByteBuffer;
 import java.util.HashSet;
 import java.util.LinkedList;
 import java.util.List;
+import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
@@ -146,6 +149,13 @@ public class AudioHandler extends AudioEventAdapter implements AudioSendHandler
      */
     private final AtomicReference<AudioTrack> switchingTo = new AtomicReference<>();
 
+    /**
+     * Spotify: picks the YouTube video for each queued Spotify song (see {@link #play}). Created on
+     * first use; stays null while the bot has no Spotify service (Spotify off).
+     */
+    private volatile SpotifyPlayback spotifyPlayback;
+    private final Object spotifyInitLock = new Object();
+
     protected AudioHandler(PlayerManager manager, Guild guild, AudioPlayer player)
     {
         this.manager = manager;
@@ -185,6 +195,7 @@ public class AudioHandler extends AudioEventAdapter implements AudioSendHandler
         {
             LOGGER.debug("Added track to front of queue: {}", qtrack.getTrack().getInfo().title);
             queue.addAt(0, qtrack);
+            onQueueChanged(); // the song that was next no longer is
             return 0;
         }
     }
@@ -199,7 +210,9 @@ public class AudioHandler extends AudioEventAdapter implements AudioSendHandler
         }
 
         LOGGER.debug("Added track to queue: {}", qtrack.getTrack().getInfo().title);
-        return queue.add(qtrack);
+        int position = queue.add(qtrack);
+        onQueueChanged(); // the added song may now be next: pick it one song ahead
+        return position;
     }
 
     /**
@@ -254,6 +267,7 @@ public class AudioHandler extends AudioEventAdapter implements AudioSendHandler
         resetYtDlpHandoff();
         cancelYtDlpPrompt();
         audioPlayer.stopTrack();
+        cancelSpotifyPicks();
         cancelYtDlpDownloads();
         clearQueuedMatchSuggestions();
         //current = null;
@@ -271,6 +285,7 @@ public class AudioHandler extends AudioEventAdapter implements AudioSendHandler
         resetYtDlpHandoff();
         cancelYtDlpPrompt();
         audioPlayer.stopTrack();
+        cancelSpotifyPicks();
         cancelYtDlpDownloads();
         clearQueuedMatchSuggestions();
     }
@@ -306,6 +321,11 @@ public class AudioHandler extends AudioEventAdapter implements AudioSendHandler
             queue.clear();
             defaultQueue.clear();
         }
+        // Spotify: only the pick for the next song (now cleared away) is dropped. A Spotify song
+        // waiting for its pick right now keeps waiting: cancelling it would fail its placeholder,
+        // and that failure's end could pull the queue before the replace lands. Its REPLACED end
+        // drops the pick instead (or, if nothing replaces it, it plays as usual).
+        onQueueChanged();
         clearQueuedMatchSuggestions();
         return token;
     }
@@ -420,7 +440,172 @@ public class AudioHandler extends AudioEventAdapter implements AudioSendHandler
      */
     public void playPrepared(AudioTrack track)
     {
+        play(track, audioPlayer.getPlayingTrack() != null);
+    }
+
+    /**
+     * {@link #playPrepared}, for a track that follows another song ({@code previousSongWasPlaying})
+     * or not. A queued Spotify song plays as the YouTube video picked for it, so the yt-dlp library
+     * and everything after it see an ordinary YouTube track:
+     * <ul>
+     *   <li>picked already (one song ahead, or earlier in this run): that video is prepared and
+     *       played at once;</li>
+     *   <li>otherwise the Spotify placeholder plays silently while the pick is made on the
+     *       resolver's threads. When the pick is ready, the placeholder's {@code process} ends it
+     *       without audio, and its FINISHED end starts the pick (see
+     *       {@link #handOffSpotifyPlaceholder}). lavaplayer reports that end under its track-switch
+     *       lock and only while the placeholder is still the active track, so a pick that arrives
+     *       after a skip, stop or replace never starts. A failed pick fails the placeholder, and
+     *       the queue moves on through the normal end path.</li>
+     * </ul>
+     */
+    private void play(AudioTrack track, boolean previousSongWasPlaying)
+    {
+        if (track instanceof SpotifyAudioTrack placeholder)
+        {
+            SpotifyPlayback spotify = spotify();
+            if (spotify != null)
+            {
+                Optional<AudioTrack> ready = spotify.readyPick(placeholder);
+                if (ready.isPresent())
+                {
+                    audioPlayer.playTrack(prepareForPlayback(ready.get()));
+                    return;
+                }
+                placeholder.attachHandoff(spotify.pickNow(placeholder, previousSongWasPlaying));
+                audioPlayer.playTrack(placeholder);
+                return;
+            }
+        }
         audioPlayer.playTrack(prepareForPlayback(track));
+    }
+
+    /**
+     * The end of a Spotify placeholder. FINISHED means its pick is ready (or, during a "play now"
+     * replacement, abandoned): the pick is prepared and started here, inside lavaplayer's end
+     * event, and the placeholder's end is fully handled. Any other end drops the pending pick
+     * quietly and is handled as usual (a failed pick ends LOAD_FAILED; a skip ends STOPPED).
+     *
+     * @return true if this end is fully handled
+     */
+    private boolean handOffSpotifyPlaceholder(AudioPlayer player, SpotifyAudioTrack placeholder,
+                                              AudioTrackEndReason endReason)
+    {
+        SpotifyPlayback spotify = spotify();
+        if (spotify == null)
+            return false;
+        if (endReason != AudioTrackEndReason.FINISHED)
+        {
+            spotify.drop(placeholder);
+            return false;
+        }
+        Optional<AudioTrack> pick = placeholder.completedPick();
+        boolean replacementPending;
+        synchronized (replacementLock)
+        {
+            replacementPending = activeReplacementToken != null;
+        }
+        if (pick.isEmpty() || replacementPending)
+        {
+            // Nothing to hand off to, or "play now" is replacing it: end it like a failed track
+            // (no repeat re-queue), so the queue moves on as it would for one.
+            continueAfterEnd(player, placeholder, AudioTrackEndReason.LOAD_FAILED);
+            return true;
+        }
+        audioPlayer.playTrack(prepareForPlayback(pick.get()));
+        return true;
+    }
+
+    /** Spotify: the guild's playback, or null while Spotify is off. */
+    private SpotifyPlayback spotify()
+    {
+        SpotifyPlayback current = spotifyPlayback;
+        if (current != null || manager.getBot().getSpotify() == null)
+            return current;
+        synchronized (spotifyInitLock)
+        {
+            if (spotifyPlayback == null)
+            {
+                SpotifyPlayback created = SpotifyPlayback.create(manager.getBot(), guildId);
+                if (created != null)
+                    created.setOnSkipChosen(this::removeSkippedSpotifySong);
+                spotifyPlayback = created;
+            }
+            return spotifyPlayback;
+        }
+    }
+
+    /**
+     * Call after queued songs were added, removed or reordered without a song starting (add,
+     * remove, move, shuffle, play next): Spotify drops the pick, and closes the menu, of a song
+     * that is no longer next, and picks the new next song one song ahead. Does nothing while a
+     * Spotify song waits for its own pick (its pick's start does this, as {@code onTrackStart}
+     * does), so a second pick-a-match menu is never opened beside that song's menu.
+     */
+    public void onQueueChanged()
+    {
+        if (audioPlayer.getPlayingTrack() instanceof SpotifyAudioTrack)
+            return;
+        prefetchSpotify();
+    }
+
+    /**
+     * "Skip this song" was picked on a Spotify song's menu before its turn: removes that queued
+     * song (this exact track, if it is still queued) and moves the one-song-ahead pick on.
+     */
+    private void removeSkippedSpotifySong(SpotifyAudioTrack track)
+    {
+        boolean removed = false;
+        synchronized (replacementLock)
+        {
+            List<QueuedTrack> queued = queue.getList();
+            for (int i = 0; i < queued.size(); i++)
+            {
+                if (queued.get(i).getTrack() == track)
+                {
+                    queue.remove(i);
+                    removed = true;
+                    break;
+                }
+            }
+        }
+        if (removed)
+        {
+            LOGGER.debug("Spotify: removed skipped song {} from the queue", track.getIdentifier());
+            onQueueChanged();
+        }
+    }
+
+    /** Stop/leave/clear: drops pending Spotify picks quietly and closes any open pick-a-match menu. */
+    private void cancelSpotifyPicks()
+    {
+        SpotifyPlayback spotify = spotifyPlayback;
+        if (spotify == null)
+            return;
+        try
+        {
+            spotify.cancelAll();
+        }
+        catch (RuntimeException ex)
+        {
+            LOGGER.warn("Spotify couldn't cancel pending picks: {}", ex.toString());
+        }
+    }
+
+    /** Spotify, one song ahead: picks the next queued Spotify song's video while this one plays. */
+    private void prefetchSpotify()
+    {
+        SpotifyPlayback spotify = spotify();
+        if (spotify == null)
+            return;
+        try
+        {
+            spotify.prefetch(queue.isEmpty() ? null : queue.get(0).getTrack());
+        }
+        catch (RuntimeException ex)
+        {
+            LOGGER.debug("Spotify prefetch skipped: {}", ex.toString());
+        }
     }
 
     /**
@@ -610,6 +795,10 @@ public class AudioHandler extends AudioEventAdapter implements AudioSendHandler
         else if (track != null && track.getInfo() != null) {
             LOGGER.debug("Track ended: {} Reason: {}", track.getInfo().title, endReason);
         }
+
+        // Spotify: a placeholder whose pick is ready hands off to it
+        if (track instanceof SpotifyAudioTrack placeholder && handOffSpotifyPlaceholder(player, placeholder, endReason))
+            return;
 
         endMatchSuggestion(track);
 
@@ -832,7 +1021,7 @@ public class AudioHandler extends AudioEventAdapter implements AudioSendHandler
         // Act outside the lock: playPrepared/applyEmptyQueueBehaviour call into the player
         // (and possibly closeAudioConnection), which must never happen while replacementLock is held.
         if (toPlay != null)
-            playPrepared(toPlay.getTrack());
+            play(toPlay.getTrack(), true);
         else if (shouldApplyEmptyQueueBehaviour)
             applyEmptyQueueBehaviour();
     }
@@ -862,6 +1051,12 @@ public class AudioHandler extends AudioEventAdapter implements AudioSendHandler
             trackUri = track.getInfo().uri;
         }
         metricsListener.onTrackException(trackTitle, trackUri);
+        if (track instanceof SpotifyAudioTrack)
+        {
+            // Not matched, or the search failed: the request channel was told, the queue moves on.
+            LOGGER.info("Spotify song {} skipped: {}", track.getIdentifier(), exception.getMessage());
+            return;
+        }
         handleYtDlpException(track, exception);
         
         // Build detailed error message with track information
@@ -996,7 +1191,10 @@ public class AudioHandler extends AudioEventAdapter implements AudioSendHandler
         // already is, and replaying that asks again instead of downloading unasked. Nor is a
         // library copy switched in for the requested song (replaying that follows its link).
         boolean switchedIn = track != null && switchingTo.compareAndSet(track, null);
-        if (track != null && !switchedIn && !(track instanceof LibraryAudioTrack libraryTrack && libraryTrack.isGated()))
+        // Nor is a Spotify placeholder: the YouTube video picked for it is, when it starts.
+        boolean spotifyPlaceholder = track instanceof SpotifyAudioTrack;
+        if (track != null && !switchedIn && !spotifyPlaceholder
+                && !(track instanceof LibraryAudioTrack libraryTrack && libraryTrack.isGated()))
         {
             QueuedTrack startedTrack = new QueuedTrack(track.makeClone(), track.getUserData(RequestMetadata.class));
             queue.addToHistory(startedTrack);
@@ -1005,11 +1203,17 @@ public class AudioHandler extends AudioEventAdapter implements AudioSendHandler
         if (lastReason == null)
             lastReason = "Playing next song.";
 
-        prefetchNext();
+        // While a placeholder waits for its pick, the next song waits too (one song ahead).
+        if (!spotifyPlaceholder)
+        {
+            prefetchNext();
+            prefetchSpotify();
+        }
 
         manager.getBot().getNowplayingHandler().onTrackUpdate(guildId, track);
 
-        considerMatchSuggestion(track);
+        if (!spotifyPlaceholder)
+            considerMatchSuggestion(track);
     }
 
     /** Similar-song matching: may suggest a library copy of this track (in the background). */
@@ -1110,6 +1314,13 @@ public class AudioHandler extends AudioEventAdapter implements AudioSendHandler
         if (track instanceof LibraryAudioTrack && track.getPosition() == 0)
         {
             LOGGER.debug("Library track {} is waiting for its yt-dlp download", track.getIdentifier());
+            return;
+        }
+        // So does a Spotify placeholder, for its YouTube pick (bounded by the search timeout and
+        // the pick-a-match menu's deadline, after which it fails and the queue moves on).
+        if (track instanceof SpotifyAudioTrack && track.getPosition() == 0)
+        {
+            LOGGER.debug("Spotify song {} is waiting for its YouTube pick", track.getIdentifier());
             return;
         }
         // Record the stuck event in performance metrics

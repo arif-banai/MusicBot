@@ -1,0 +1,10 @@
+{
+  "data": {
+    "albumUnion": {
+      "__typename": "NotFound"
+    },
+    "meV2": {
+      "ianaTimezoneId": "America/New_York"
+    }
+  }
+}
