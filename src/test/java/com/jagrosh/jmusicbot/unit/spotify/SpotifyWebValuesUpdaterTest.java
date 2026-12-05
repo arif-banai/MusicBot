@@ -221,18 +221,61 @@ class SpotifyWebValuesUpdaterTest
     }
 
     @Test
-    @DisplayName("SpotifyService built with autoUpdate=false makes zero requests")
+    @DisplayName("SpotifyService starts the updater and fetches from its configured source when autoUpdate is on")
+    void autoUpdateFetchesWhenEnabled() throws Exception
+    {
+        BotConfig config = mock(BotConfig.class);
+        when(config.getSpotifyMaxTracks()).thenReturn(1000);
+        when(config.isSpotifyLoginEnabled()).thenReturn(false);
+        when(config.isSpotifyEnabled()).thenReturn(true);
+        when(config.isSpotifyAutoUpdate()).thenReturn(true);
+        when(config.proxyGithub()).thenReturn(false);
+
+        server.enqueue(new MockResponse().setResponseCode(200).setBody(values(2)));
+
+        SpotifyService service = createService(config, tempDir, sourceUri());
+        try
+        {
+            assertNotNull(server.takeRequest(2, TimeUnit.SECONDS), "autoUpdate should fetch from the configured source");
+
+            long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(2);
+            while(service.values().current().version() != 2 && System.nanoTime() < deadline)
+                Thread.sleep(10);
+            assertEquals(2, service.values().current().version());
+        }
+        finally
+        {
+            service.shutdown();
+        }
+
+        // shutdown() stops the updater's single named daemon thread
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(2);
+        boolean stillRunning;
+        do
+        {
+            stillRunning = Thread.getAllStackTraces().keySet().stream()
+                    .anyMatch(t -> t.isAlive() && "spotify-values-updater".equals(t.getName()));
+        }
+        while(stillRunning && System.nanoTime() < deadline);
+        assertFalse(stillRunning, "the updater thread should stop after shutdown()");
+    }
+
+    @Test
+    @DisplayName("SpotifyService built with autoUpdate=false never registers the refresh hook or fetches")
     void noFetchWhenDisabled() throws Exception
     {
         BotConfig config = mock(BotConfig.class);
         when(config.getSpotifyMaxTracks()).thenReturn(1000);
         when(config.isSpotifyLoginEnabled()).thenReturn(false);
+        when(config.isSpotifyEnabled()).thenReturn(true);
         when(config.isSpotifyAutoUpdate()).thenReturn(false);
 
-        SpotifyService service = createService(config);
+        SpotifyService service = createService(config, tempDir, sourceUri());
         try
         {
-            Thread.sleep(50);
+            // requestRefresh is a no-op unless the updater registered the hook via start()
+            service.values().requestRefresh();
+            assertNull(server.takeRequest(300, TimeUnit.MILLISECONDS), "no refresh hook should be registered");
         }
         finally
         {
@@ -242,15 +285,10 @@ class SpotifyWebValuesUpdaterTest
         assertEquals(0, server.getRequestCount());
     }
 
-    private SpotifyService createService(BotConfig config, Path dir) throws Exception
+    private SpotifyService createService(BotConfig config, Path dir, URI valuesSource) throws Exception
     {
         return SpotifyService.create(config, dir.resolve("spotify-values.json"), dir.resolve("spotifycookie.txt"),
-                dir.resolve("spotify-matches.json"), mock(AudioPlayerManager.class));
-    }
-
-    private SpotifyService createService(BotConfig config) throws Exception
-    {
-        return createService(config, tempDir);
+                dir.resolve("spotify-matches.json"), mock(AudioPlayerManager.class), null, valuesSource);
     }
 
     @TempDir

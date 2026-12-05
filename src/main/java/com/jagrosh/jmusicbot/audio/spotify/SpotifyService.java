@@ -123,6 +123,17 @@ public class SpotifyService
     public static SpotifyService create(BotConfig config, Path valuesOverrideFile, Path cookieFile, Path matchesFile,
                                         AudioPlayerManager players, @Nullable Bot bot)
     {
+        return create(config, valuesOverrideFile, cookieFile, matchesFile, players, bot, VALUES_UPDATE_SOURCE);
+    }
+
+    /**
+     * As {@link #create(BotConfig, Path, Path, Path, AudioPlayerManager, Bot)}, fetching
+     * auto-updates from {@code valuesSource} instead of the repo's real URL. For tests, which
+     * point it at a {@code MockWebServer} instead of the network.
+     */
+    public static SpotifyService create(BotConfig config, Path valuesOverrideFile, Path cookieFile, Path matchesFile,
+                                         AudioPlayerManager players, @Nullable Bot bot, URI valuesSource)
+    {
         SpotifyWebValuesProvider values = SpotifyWebValuesProvider.load(valuesOverrideFile);
         SpotifyLogin login = config.isSpotifyLoginEnabled()
                 ? new SpotifyLogin(cookieFile, values)
@@ -132,20 +143,20 @@ public class SpotifyService
         SpotifyService service = new SpotifyService(values, login, client, matches, new SpotifyMatchResolver(players, matches),
                 bot == null ? null : new SpotifyMatchPrompt(bot, matches));
 
-        if(config.isSpotifyAutoUpdate())
-            service.startAutoUpdate(config);
+        if(config.isSpotifyEnabled() && config.isSpotifyAutoUpdate())
+            service.startAutoUpdate(config, valuesSource);
 
         return service;
     }
 
     /**
-     * Starts the daily (and early-on-stale-signal) fetch of {@link #VALUES_UPDATE_SOURCE}, on a
-     * single named daemon thread this service owns and {@link #shutdown()} stops.
+     * Starts the daily (and early-on-stale-signal) fetch of {@code valuesSource}, on a single
+     * named daemon thread this service owns and {@link #shutdown()} stops.
      */
-    private void startAutoUpdate(BotConfig config)
+    private void startAutoUpdate(BotConfig config, URI valuesSource)
     {
         Proxy proxy = config.proxyGithub() ? ProxyUtil.createProxy(config) : null;
-        SpotifyWebValuesUpdater updater = new SpotifyWebValuesUpdater(values, VALUES_UPDATE_SOURCE, proxy, System::currentTimeMillis);
+        SpotifyWebValuesUpdater updater = new SpotifyWebValuesUpdater(values, valuesSource, proxy, System::currentTimeMillis);
 
         ScheduledExecutorService scheduler = Executors.newSingleThreadScheduledExecutor(r ->
         {
