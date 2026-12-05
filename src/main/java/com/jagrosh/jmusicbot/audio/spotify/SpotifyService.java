@@ -18,10 +18,15 @@ package com.jagrosh.jmusicbot.audio.spotify;
 import com.jagrosh.jmusicbot.Bot;
 import com.jagrosh.jmusicbot.BotConfig;
 import com.jagrosh.jmusicbot.utils.OtherUtil;
+import com.jagrosh.jmusicbot.utils.ProxyUtil;
 import com.sedmelluq.discord.lavaplayer.player.AudioPlayerManager;
 import org.jetbrains.annotations.Nullable;
 
+import java.net.Proxy;
+import java.net.URI;
 import java.nio.file.Path;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
 
 /**
  * Everything Spotify support shares across guilds: the web values, the login, the API client,
@@ -32,8 +37,8 @@ import java.nio.file.Path;
  * {@code spotify-matches.json} and whether {@code spotifycookie.txt} exists); it makes no network
  * call and starts no thread.
  *
- * <p>Later parts of Spotify support add their pieces here: the values auto-updater (which
- * {@link #shutdown()} will stop).
+ * <p>When {@code playback.spotify.autoUpdate} is on, {@link #create} also starts the values
+ * auto-updater, on a single named daemon thread this service owns; {@link #shutdown()} stops it.
  *
  * @author Arif Banai (arif-banai)
  */
@@ -44,6 +49,10 @@ public class SpotifyService
     public static final String COOKIE_FILE = "spotifycookie.txt";
     static final String MATCHES_FILE = "spotify-matches.json";
 
+    /** Where {@code autoUpdate} fetches the repo's copy of the web values from. */
+    static final URI VALUES_UPDATE_SOURCE = URI.create(
+            "https://raw.githubusercontent.com/arif-banai/MusicBot/master/src/main/resources/spotify/web-values.json");
+
     private final SpotifyWebValuesProvider values;
     private final SpotifyLogin login;
     private final SpotifyApiClient client;
@@ -51,6 +60,8 @@ public class SpotifyService
     private final SpotifyMatchResolver resolver;
     @Nullable
     private final SpotifyMatchPrompt prompts;
+    @Nullable
+    private volatile ScheduledExecutorService updaterScheduler;
 
     /**
      * A service without "pick a match" menus (unsure matches are skipped).
@@ -118,8 +129,32 @@ public class SpotifyService
                 : SpotifyLogin.disabled();
         SpotifyApiClient client = new SpotifyApiClient(values, login, config.getSpotifyMaxTracks());
         SpotifyMatchStore matches = SpotifyMatchStore.load(matchesFile);
-        return new SpotifyService(values, login, client, matches, new SpotifyMatchResolver(players, matches),
+        SpotifyService service = new SpotifyService(values, login, client, matches, new SpotifyMatchResolver(players, matches),
                 bot == null ? null : new SpotifyMatchPrompt(bot, matches));
+
+        if(config.isSpotifyAutoUpdate())
+            service.startAutoUpdate(config);
+
+        return service;
+    }
+
+    /**
+     * Starts the daily (and early-on-stale-signal) fetch of {@link #VALUES_UPDATE_SOURCE}, on a
+     * single named daemon thread this service owns and {@link #shutdown()} stops.
+     */
+    private void startAutoUpdate(BotConfig config)
+    {
+        Proxy proxy = config.proxyGithub() ? ProxyUtil.createProxy(config) : null;
+        SpotifyWebValuesUpdater updater = new SpotifyWebValuesUpdater(values, VALUES_UPDATE_SOURCE, proxy, System::currentTimeMillis);
+
+        ScheduledExecutorService scheduler = Executors.newSingleThreadScheduledExecutor(r ->
+        {
+            Thread thread = new Thread(r, "spotify-values-updater");
+            thread.setDaemon(true);
+            return thread;
+        });
+        updaterScheduler = scheduler;
+        updater.start(scheduler);
     }
 
     public SpotifyWebValuesProvider values()
@@ -171,12 +206,17 @@ public class SpotifyService
 
     /**
      * Stops anything the service runs in the background: the open "pick a match" menus (each
-     * answered as closed), the resolver's search threads (and, later, the values auto-updater).
+     * answered as closed), the resolver's search threads, and the values auto-updater (if
+     * {@code autoUpdate} started one). Safe to call more than once.
      */
     public void shutdown()
     {
         if (prompts != null)
             prompts.shutdown();
         resolver.shutdown();
+
+        ScheduledExecutorService scheduler = updaterScheduler;
+        if (scheduler != null)
+            scheduler.shutdownNow();
     }
 }
