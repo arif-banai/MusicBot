@@ -233,6 +233,21 @@ public class JMusicBot
         {
             JDA jda = DiscordService.createJDA(config, bot, waiter, client, userInteraction);
             bot.setJDA(jda);
+
+            // Web dashboard (off unless web.enabled and a password are set)
+            com.jagrosh.jmusicbot.web.WebDashboard.startIfEnabled(bot);
+            // Tell a staged-update launcher that this jar started fine, so it doesn't roll back
+            Thread boot = new Thread(() ->
+            {
+                try
+                {
+                    jda.awaitReady();
+                    com.jagrosh.jmusicbot.web.UpdateService.confirmBoot();
+                }
+                catch (InterruptedException ignored) { }
+            }, "update-boot-confirm");
+            boot.setDaemon(true);
+            boot.start();
         }
         catch(IllegalArgumentException ex)
         {

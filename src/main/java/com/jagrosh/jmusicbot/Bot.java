@@ -232,6 +232,15 @@ public class Bot
      */
     public void shutdown()
     {
+        shutdown(0);
+    }
+
+    /**
+     * Same as {@link #shutdown()} but exits with the given code. The web dashboard uses a non-zero code
+     * to ask the launcher (e.g. Docker's restart policy) to start the bot again.
+     */
+    public void shutdown(int exitCode)
+    {
         if (shuttingDown)
             return;
         shuttingDown = true;
@@ -261,7 +270,7 @@ public class Bot
         if (gui != null)
             gui.dispose();
         InstanceLock.release();
-        System.exit(0);
+        System.exit(exitCode);
     }
 
     public void setJDA(JDA jda)

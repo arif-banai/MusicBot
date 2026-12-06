@@ -1,0 +1,191 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>JMusicBot Dashboard</title>
+<style>
+:root{--bg:#f5f6f8;--card:#fff;--text:#1c2330;--muted:#667085;--line:#e3e6eb;--accent:#4f6bed;--accent-text:#fff;--ok:#12805c;--warn:#b25e09;--bad:#c0352b;--code:#f0f2f5}
+@media (prefers-color-scheme:dark){:root{--bg:#12151c;--card:#1a1f29;--text:#e6e9ef;--muted:#98a2b3;--line:#2a313e;--accent:#7b8ff5;--accent-text:#10131a;--ok:#4cc38a;--warn:#f0a64a;--bad:#f27b72;--code:#10131a}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:15px/1.45 system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
+.wrap{max-width:980px;margin:0 auto;padding:16px}
+header{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between;margin-bottom:16px}
+h1{font-size:20px;margin:0}h2{font-size:15px;margin:0 0 10px}
+.pill{display:inline-block;padding:2px 10px;border-radius:99px;font-size:12px;font-weight:600;background:var(--code);color:var(--muted)}
+.pill.ok{color:var(--ok)}.pill.bad{color:var(--bad)}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px;margin-bottom:14px}
+.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px;margin-bottom:14px}
+.tile{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px}
+.tile b{display:block;font-size:20px}.tile span{color:var(--muted);font-size:12px}
+button{font:inherit;border:1px solid var(--line);background:var(--card);color:var(--text);border-radius:8px;padding:7px 14px;cursor:pointer}
+button.primary{background:var(--accent);color:var(--accent-text);border-color:var(--accent);font-weight:600}
+button:disabled{opacity:.5;cursor:not-allowed}
+input{font:inherit;width:100%;padding:9px 11px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--text)}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.muted{color:var(--muted)}.err{color:var(--bad)}.ok{color:var(--ok)}.warn{color:var(--warn)}
+.guild{border-top:1px solid var(--line);padding:10px 0}.guild:first-of-type{border-top:0}
+.guild .name{font-weight:600}
+.queue{margin:8px 0 0;padding-left:20px;color:var(--muted);font-size:14px}
+pre{background:var(--code);border-radius:8px;padding:10px;max-height:300px;overflow:auto;font-size:12px;margin:0;white-space:pre-wrap;word-break:break-word}
+.bar{height:8px;background:var(--code);border-radius:99px;overflow:hidden;margin-top:8px}.bar i{display:block;height:100%;background:var(--accent);width:0}
+#login{max-width:340px;margin:12vh auto 0}
+.hidden{display:none!important}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<div id="login" class="card hidden">
+  <h1>JMusicBot</h1>
+  <p class="muted">Sign in to the dashboard.</p>
+  <form id="loginForm"><div class="row">
+    <input id="pw" type="password" placeholder="Password" autocomplete="current-password" autofocus>
+    <button class="primary" type="submit">Sign in</button>
+  </div></form>
+  <p id="loginErr" class="err"></p>
+</div>
+
+<div id="app" class="hidden">
+  <header>
+    <div class="row"><h1 id="botName">JMusicBot</h1><span id="statusPill" class="pill">...</span></div>
+    <div class="row"><button id="restartBtn">Restart bot</button><button id="logoutBtn">Sign out</button></div>
+  </header>
+  <div id="banner" class="card warn hidden"></div>
+
+  <div class="tiles">
+    <div class="tile"><b id="tVersion">-</b><span>Version</span></div>
+    <div class="tile"><b id="tUptime">-</b><span>Uptime</span></div>
+    <div class="tile"><b id="tGuilds">-</b><span>Servers</span></div>
+    <div class="tile"><b id="tPing">-</b><span>Gateway ping</span></div>
+    <div class="tile"><b id="tMem">-</b><span>Heap used</span></div>
+  </div>
+
+  <div class="card" id="updateCard">
+    <h2>Updates</h2>
+    <p id="updateText" class="muted">Check GitHub for a newer release.</p>
+    <div class="row"><button id="checkBtn">Check for updates</button><button id="applyBtn" class="primary" disabled>Update and restart</button></div>
+    <div class="bar hidden" id="updateBar"><i id="updateFill"></i></div>
+  </div>
+
+  <div class="card"><h2>Servers</h2><div id="guilds" class="muted">Loading...</div></div>
+  <div class="card"><h2>Logs</h2><pre id="logs"></pre></div>
+  <p class="muted" id="footer"></p>
+</div>
+</div>
+
+<script>
+const $ = id => document.getElementById(id);
+const api = async (path, opts = {}) => {
+  const res = await fetch(path, {credentials: 'same-origin', ...opts,
+    headers: {'X-Requested-With': 'dashboard', 'Content-Type': 'application/json', ...(opts.headers || {})}});
+  let body = {}; try { body = await res.json(); } catch (e) {}
+  if (res.status === 401 && path !== '/api/login') { showLogin(); throw new Error('signed out'); }
+  if (!res.ok) throw new Error(body.error || ('HTTP ' + res.status));
+  return body;
+};
+const fmtDur = s => { const d = Math.floor(s/86400), h = Math.floor(s%86400/3600), m = Math.floor(s%3600/60);
+  return d ? d+'d '+h+'h' : h ? h+'h '+m+'m' : m+'m '+(s%60)+'s'; };
+const fmtMs = ms => { if (ms < 0) return 'live'; const s = Math.floor(ms/1000); return Math.floor(s/60)+':'+String(s%60).padStart(2,'0'); };
+
+let timers = [], logSeq = 0, restarting = false;
+function showLogin() { timers.forEach(clearInterval); timers = []; $('app').classList.add('hidden'); $('login').classList.remove('hidden'); $('pw').focus(); }
+function showApp() { $('login').classList.add('hidden'); $('app').classList.remove('hidden'); logSeq = 0; $('logs').textContent = '';
+  refresh(); pollLogs(); pollUpdate();
+  timers = [setInterval(refresh, 5000), setInterval(pollLogs, 3000), setInterval(pollUpdate, 2000)]; }
+
+$('loginForm').addEventListener('submit', async e => {
+  e.preventDefault(); $('loginErr').textContent = '';
+  try { await api('/api/login', {method: 'POST', body: JSON.stringify({password: $('pw').value})}); $('pw').value = ''; showApp(); }
+  catch (err) { $('loginErr').textContent = err.message; }
+});
+$('logoutBtn').onclick = async () => { try { await api('/api/logout', {method: 'POST'}); } catch (e) {} showLogin(); };
+
+async function refresh() {
+  try {
+    const s = await api('/api/status');
+    $('botName').textContent = s.botName || 'JMusicBot';
+    const pill = $('statusPill'); pill.textContent = s.jdaStatus;
+    pill.className = 'pill ' + (s.jdaStatus === 'CONNECTED' ? 'ok' : 'bad');
+    $('tVersion').textContent = s.version; $('tUptime').textContent = fmtDur(s.uptimeSeconds);
+    $('tGuilds').textContent = s.guildCount; $('tPing').textContent = s.gatewayPing < 0 ? '-' : s.gatewayPing + ' ms';
+    $('tMem').textContent = s.heapUsedMb + ' / ' + s.heapMaxMb + ' MB';
+    $('footer').textContent = 'Java ' + s.javaVersion + (s.jar ? ' | running ' + s.jar : '') + ' | updates from ' + s.updateRepo;
+    $('updateCard').classList.toggle('hidden', !s.updateEnabled);
+    const b = $('banner'); const notes = [];
+    if (s.rollbackNotice) notes.push(s.rollbackNotice);
+    if (s.updateEnabled && !s.launcherSupportsStaging) notes.push('Updating from here needs the Docker image\'s entrypoint. This install will only show update info.');
+    b.textContent = notes.join(' '); b.classList.toggle('hidden', !notes.length);
+    window.canStage = s.launcherSupportsStaging;
+    renderGuilds(await api('/api/guilds'));
+    restarting = false;
+  } catch (e) { if (restarting) $('statusPill').textContent = 'restarting...'; }
+}
+
+async function renderGuilds(list) {
+  const box = $('guilds'); box.textContent = '';
+  if (!list.length) { box.textContent = 'The bot is not in any server yet.'; return; }
+  for (const g of list) {
+    const div = document.createElement('div'); div.className = 'guild';
+    const name = document.createElement('div'); name.className = 'name'; name.textContent = g.name + ' ';
+    const meta = document.createElement('span'); meta.className = 'muted';
+    meta.textContent = g.members + ' members' + (g.voiceChannel ? ' | in ' + g.voiceChannel : '');
+    name.appendChild(meta); div.appendChild(name);
+    const np = document.createElement('div');
+    np.textContent = g.nowPlaying ? (g.paused ? 'Paused: ' : 'Playing: ') + g.nowPlaying : 'Idle';
+    np.className = g.nowPlaying ? '' : 'muted'; div.appendChild(np);
+    if (g.queueSize > 0 || g.nowPlaying) {
+      const btn = document.createElement('button'); btn.textContent = 'Queue (' + g.queueSize + ')'; btn.style.marginTop = '6px';
+      const holder = document.createElement('div');
+      btn.onclick = async () => {
+        if (holder.firstChild) { holder.textContent = ''; return; }
+        try {
+          const q = await api('/api/guilds/' + encodeURIComponent(g.id) + '/queue');
+          const ol = document.createElement('ol'); ol.className = 'queue';
+          q.queue.forEach(t => { const li = document.createElement('li'); li.textContent = t.title + ' - ' + t.author + ' (' + fmtMs(t.lengthMs) + ')'; ol.appendChild(li); });
+          if (q.total > q.queue.length) { const li = document.createElement('li'); li.style.listStyle = 'none'; li.textContent = '+ ' + (q.total - q.queue.length) + ' more'; ol.appendChild(li); }
+          if (!q.queue.length) { holder.textContent = 'Queue is empty.'; holder.className = 'muted'; } else holder.appendChild(ol);
+        } catch (e) {}
+      };
+      div.appendChild(btn); div.appendChild(holder);
+    }
+    box.appendChild(div);
+  }
+}
+
+async function pollLogs() {
+  try {
+    const r = await api('/api/logs?after=' + logSeq); if (!r.lines.length) return;
+    const pre = $('logs'); const stick = pre.scrollTop + pre.clientHeight >= pre.scrollHeight - 20;
+    r.lines.forEach(l => { pre.appendChild(document.createTextNode(l.text + '\n')); logSeq = l.seq; });
+    while (pre.childNodes.length > 500) pre.removeChild(pre.firstChild);
+    if (stick) pre.scrollTop = pre.scrollHeight;
+  } catch (e) {}
+}
+
+function renderUpdate(u) {
+  const txt = $('updateText'); txt.textContent = u.message || 'Check GitHub for a newer release.';
+  txt.className = u.state === 'FAILED' ? 'err' : (u.newer ? 'ok' : 'muted');
+  const active = ['DOWNLOADING', 'VERIFYING', 'STAGED'].includes(u.state) || u.busy;
+  $('updateBar').classList.toggle('hidden', !active); $('updateFill').style.width = u.percent + '%';
+  $('applyBtn').disabled = !(u.newer && window.canStage && u.verifiable && !active);
+  $('checkBtn').disabled = active;
+  if (u.newer && !u.verifiable) txt.textContent += ' (This release has no checksum, so it can\'t be installed from here.)';
+  if (u.releaseUrl && u.newer) { const a = document.createElement('a'); a.href = u.releaseUrl; a.target = '_blank'; a.rel = 'noopener'; a.textContent = ' Release notes'; txt.appendChild(a); }
+}
+async function pollUpdate() { try { renderUpdate(await api('/api/update/status')); } catch (e) {} }
+$('checkBtn').onclick = async () => { try { renderUpdate(await api('/api/update/check', {method: 'POST'})); } catch (e) { $('updateText').textContent = e.message; $('updateText').className = 'err'; } };
+$('applyBtn').onclick = async () => {
+  if (!confirm('Download the new version and restart the bot now? Music stops for a short while.')) return;
+  try { await api('/api/update/apply', {method: 'POST'}); restarting = true; } catch (e) { $('updateText').textContent = e.message; $('updateText').className = 'err'; }
+};
+$('restartBtn').onclick = async () => {
+  if (!confirm('Restart the bot now? Music stops for a short while.')) return;
+  try { await api('/api/restart', {method: 'POST'}); restarting = true; $('statusPill').textContent = 'restarting...'; } catch (e) { alert(e.message); }
+};
+
+api('/api/status').then(showApp).catch(() => {});
+setTimeout(() => { if ($('app').classList.contains('hidden')) showLogin(); }, 600);
+</script>
+</body>
+</html>
