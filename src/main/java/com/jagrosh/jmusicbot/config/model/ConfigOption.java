@@ -83,6 +83,14 @@ public enum ConfigOption {
     GUI_THEME("gui.theme", ConfigType.STRING, false, "GUI theme: light, dark, darcula, intellij"),
     GUI_FONT_SIZE("gui.fontSize", ConfigType.INT, false, "Base font size for GUI components (8-24)"),
     
+    // Web dashboard options
+    WEB_ENABLED("web.enabled", ConfigType.BOOLEAN, false, "Enable the web dashboard (default false)"),
+    WEB_HOST("web.host", ConfigType.STRING, false, "Address the web dashboard listens on (default 127.0.0.1)"),
+    WEB_PORT("web.port", ConfigType.INT, false, "Port the web dashboard listens on (default 8080)"),
+    WEB_PASSWORD("web.password", ConfigType.STRING, false, "Password for the web dashboard (required to enable it)"),
+    WEB_UPDATE_ENABLED("web.update.enabled", ConfigType.BOOLEAN, false, "Allow updating the bot from the web dashboard (default true)"),
+    WEB_UPDATE_REPO("web.update.repo", ConfigType.STRING, false, "GitHub repository (owner/name) that updates are downloaded from"),
+
     // Performance options
     NAS_BUFFER_MS("performance.nasBufferMs", ConfigType.INT, false, "NAS buffer duration in ms (protects against GC pauses)"),
     FRAME_BUFFER_MS("performance.frameBufferMs", ConfigType.INT, false, "Lavaplayer frame buffer duration in ms"),

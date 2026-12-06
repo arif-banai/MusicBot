@@ -19,6 +19,12 @@ import static com.jagrosh.jmusicbot.config.model.ConfigOption.*;
 import static com.jagrosh.jmusicbot.config.model.ConfigOption.GUI_ENABLED;
 import static com.jagrosh.jmusicbot.config.model.ConfigOption.GUI_THEME;
 import static com.jagrosh.jmusicbot.config.model.ConfigOption.GUI_FONT_SIZE;
+import static com.jagrosh.jmusicbot.config.model.ConfigOption.WEB_ENABLED;
+import static com.jagrosh.jmusicbot.config.model.ConfigOption.WEB_HOST;
+import static com.jagrosh.jmusicbot.config.model.ConfigOption.WEB_PASSWORD;
+import static com.jagrosh.jmusicbot.config.model.ConfigOption.WEB_PORT;
+import static com.jagrosh.jmusicbot.config.model.ConfigOption.WEB_UPDATE_ENABLED;
+import static com.jagrosh.jmusicbot.config.model.ConfigOption.WEB_UPDATE_REPO;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -73,6 +79,9 @@ public class BotConfig {
     private long clearChannelAgeDays;
     private int maxYTPlaylistPages, maxHistorySize, guiFontSize, nasBufferMs, frameBufferMs, proxyPort, clearChannelDeleteLimit;
     private int spotifyMaxTracks;
+    private boolean webEnabled, webUpdateEnabled;
+    private String webHost, webPassword, webUpdateRepo;
+    private int webPort;
     private String proxyHost;
     private boolean proxyLavaplayer, proxyJda, proxyGithub;
     private double skipratio;
@@ -353,6 +362,14 @@ public class BotConfig {
         guiTheme = GUI_THEME.getString(config);
         guiFontSize = GUI_FONT_SIZE.getInt(config);
         
+        // Web dashboard options (off unless enabled and a password is set)
+        webEnabled = WEB_ENABLED.hasValue(config) && WEB_ENABLED.getBoolean(config);
+        webHost = WEB_HOST.hasValue(config) ? WEB_HOST.getString(config) : "127.0.0.1";
+        webPort = WEB_PORT.hasValue(config) ? WEB_PORT.getInt(config) : 8080;
+        webPassword = WEB_PASSWORD.hasValue(config) ? WEB_PASSWORD.getString(config) : "";
+        webUpdateEnabled = !WEB_UPDATE_ENABLED.hasValue(config) || WEB_UPDATE_ENABLED.getBoolean(config);
+        webUpdateRepo = WEB_UPDATE_REPO.hasValue(config) ? WEB_UPDATE_REPO.getString(config) : "arif-banai/MusicBot";
+
         // Performance options
         nasBufferMs = NAS_BUFFER_MS.getInt(config);
         frameBufferMs = FRAME_BUFFER_MS.getInt(config);
@@ -664,6 +681,30 @@ public class BotConfig {
         return guiFontSize;
     }
     
+    public boolean isWebEnabled() {
+        return webEnabled;
+    }
+
+    public String getWebHost() {
+        return webHost;
+    }
+
+    public int getWebPort() {
+        return webPort;
+    }
+
+    public String getWebPassword() {
+        return webPassword;
+    }
+
+    public boolean isWebUpdateEnabled() {
+        return webUpdateEnabled;
+    }
+
+    public String getWebUpdateRepo() {
+        return webUpdateRepo;
+    }
+
     public int getNasBufferMs() {
         return nasBufferMs;
     }
