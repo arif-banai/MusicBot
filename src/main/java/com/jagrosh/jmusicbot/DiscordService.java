@@ -73,7 +73,8 @@ public class DiscordService {
                         new VoiceStateListener(bot),
                         new YtDlpPromptListener(bot),
                         new SpotifyPromptListener(bot),
-                        spotifyLogin)
+                        spotifyLogin,
+                        bot.getLocalBrowserManager())
                 .setBulkDeleteSplittingEnabled(true)
                 .setAudioModuleConfig(
                         new AudioModuleConfig()

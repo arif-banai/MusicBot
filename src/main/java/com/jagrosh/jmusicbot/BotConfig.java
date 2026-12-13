@@ -81,6 +81,7 @@ public class BotConfig {
     private Config aliases, transforms;
     private Set<AudioSource> enabledAudioSources;
     private YtDlpSettings ytDlpSettings;
+    private Path localFolder;
 
     private boolean valid = false;
     /** Settings from environment variables; applied on top of config.txt and never written to it. */
@@ -370,6 +371,14 @@ public class BotConfig {
                 LOGGER.info("Proxy configured: {}:{} [lavaplayer={}, jda={}, github={}]",
                         proxyHost, proxyPort, proxyLavaplayer, proxyJda, proxyGithub);
             }
+        }
+        
+        // Play local
+        String localFolderStr = migratedUserConfig.hasPath("localfolder") ? migratedUserConfig.getString("localfolder") : "";
+        if (localFolderStr != null && !localFolderStr.isBlank()) {
+            this.localFolder = OtherUtil.getPath(localFolderStr).toAbsolutePath().normalize();
+        } else {
+            this.localFolder = null;
         }
     }
     
@@ -703,5 +712,9 @@ public class BotConfig {
 
     public YtDlpSettings getYtDlpSettings() {
         return ytDlpSettings;
+    }
+    
+    public Path getLocalFolder() {
+        return localFolder;
     }
 }
