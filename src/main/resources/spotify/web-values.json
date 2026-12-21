@@ -1,11 +1,11 @@
 {
-  "version": 1,
+  "version": 2,
   "operations": {
     "getTrack": "e7b1bf4e95cb3d733d48b442f93006e9712fd504e8b88d7a82e6e3bac9306a6b",
     "getAlbum": "0b6ce3511e1b02e4a40fa95440f992acbe85080eb308af9194322d708fc1914f",
     "queryAlbumTracks": "0b6ce3511e1b02e4a40fa95440f992acbe85080eb308af9194322d708fc1914f",
-    "fetchPlaylist": "9d10e82a075b6d371a5a8161fc8b1b802ca55971d52bb79d127a0251a432c57e",
-    "fetchPlaylistContents": "9d10e82a075b6d371a5a8161fc8b1b802ca55971d52bb79d127a0251a432c57e",
+    "fetchPlaylist": "5c94045b048151be305a86df3e5c339309cbe07082e2f7975dbf14b055b06e6b",
+    "fetchPlaylistContents": "5c94045b048151be305a86df3e5c339309cbe07082e2f7975dbf14b055b06e6b",
     "fetchLibraryTracks": "087278b20b743578a6262c2b0b4bcd20d879c503cc359a2285baf083ef944240"
   },
   "totp": [
